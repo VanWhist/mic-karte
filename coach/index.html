@@ -972,7 +972,12 @@ function loadShortTermGoal(athleteKey, apiUrl, token) {
   stgCache[athleteKey] = { status: "loading" };
   const q = "?token=" + encodeURIComponent(token);
   const getJson = function (url) {
-    return fetch(url + q).then(function (res) { return res.json(); });
+    return fetch(url + q).then(function (res) { return res.json(); })
+      .then(function (d) {
+        // 2026-11-27：API が {error:…} を返したら失敗として扱う（「まだ回答がありません」と見えないように）
+        if (d && d.error) throw new Error(d.error);
+        return d;
+      });
   };
   const pOld = getJson(apiUrl).then(function (d) { return { ok: true, data: d }; })
                               .catch(function (e) { return { ok: false, error: String(e) }; });
@@ -994,6 +999,12 @@ function loadShortTermGoal(athleteKey, apiUrl, token) {
       (o.ok && o.data && Array.isArray(o.data.records)) ? o.data.records : [],
       (v.ok && v.data && Array.isArray(v.data.records)) ? v.data.records : []
     );
+    // 片方が失敗して、取れた記録も0件のときは「回答なし」ではなくエラーとして出す
+    if (!recs.length && (!o.ok || !v.ok)) {
+      stgCache[athleteKey] = { status: "error", error: (!o.ok ? o.error : v.error) };
+      render();
+      return;
+    }
     if (recs.length) {
       recs.sort(function (a, b) {
         const ka = stgSortKey(a), kb = stgSortKey(b);
@@ -1141,7 +1152,46 @@ function renderSeasonPlaceholder(cbody, seasonState, seasonApi, athleteKey) {
   return false;
 }
 
+// 2026-11-27（見回り）：render() はAPIが届くたびに呼ばれる。
+//  - 入力中の文字とフォーカスを、描き直しの前後で保つ（「コーチへ共有」の入力が消えないように）
+//  - 描画中の例外はここで止める。呼んだ側（各APIの読み込み）が「APIの取得失敗」と取り違えないように
 function render() {
+  const body = document.getElementById("appBody");
+  const kept = {};
+  let focusId = null, selS = null, selE = null;
+  if (body) {
+    body.querySelectorAll("textarea[id], input[id]").forEach(function (el) {
+      if (el.value) kept[el.id] = el.value;
+    });
+    const ae = document.activeElement;
+    if (ae && ae.id && body.contains(ae)) {
+      focusId = ae.id;
+      try { selS = ae.selectionStart; selE = ae.selectionEnd; } catch (e) { /* 選択位置が取れない要素 */ }
+    }
+  }
+  try {
+    renderCards();
+  } catch (e) {
+    console.error("render", e);
+  }
+  if (body) {
+    Object.keys(kept).forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el && !el.value) el.value = kept[id];
+    });
+    if (focusId) {
+      const el = document.getElementById(focusId);
+      if (el) {
+        try {
+          el.focus({ preventScroll: true });
+          if (selS != null) el.setSelectionRange(selS, selE);
+        } catch (e) { /* 戻せなくても入力は残っている */ }
+      }
+    }
+  }
+}
+
+function renderCards() {
   renderSelector();
   const a = ATHLETES[current];
   const seasonState = getSeasonState(a, current);
@@ -1170,6 +1220,7 @@ function render() {
   // Season goals card
   const seasonCard = makeCard("今年のシーズン目標", "blue", "");
   const seasonCardBody = seasonCard.querySelector(".card-body");
+  try {
   if (!renderSeasonPlaceholder(seasonCardBody, seasonState, a.seasonApi, current)) {
     const seasonData = seasonState.data.season;
     if (seasonData) {
@@ -1185,6 +1236,10 @@ function render() {
     } else {
       seasonCardBody.innerHTML = seasonEmptyHtml();
     }
+  }
+  } catch (e) {
+    console.error("seasonCard", e);
+    seasonCardBody.innerHTML = '<div class="mandala-empty">このカードを表示できませんでした。時間をおいて開き直してください。</div>';
   }
   body.appendChild(seasonCard);
 
@@ -1207,6 +1262,7 @@ function render() {
   // Self-assessment card
   const selfCard = makeCard("自己分析(1〜5段階評価)", "blue", "");
   const selfBody = selfCard.querySelector(".card-body");
+  try {
   if (!renderSeasonPlaceholder(selfBody, seasonState, a.seasonApi, current)) {
     const selfAssessment = seasonState.data.selfAssessment;
     if (selfAssessment && selfAssessment.length) {
@@ -1234,6 +1290,10 @@ function render() {
       selfBody.innerHTML = seasonEmptyHtml();
     }
   }
+  } catch (e) {
+    console.error("selfCard", e);
+    selfBody.innerHTML = '<div class="mandala-empty">このカードを表示できませんでした。時間をおいて開き直してください。</div>';
+  }
   body.appendChild(selfCard);
 
   // MICエアlog card (live fetch, water jump / trampoline records) — カード内に短期目標のWJ/トランポリン「挑戦したい技」を表示するため、短期目標カードのstgCacheが埋まった後に配置
@@ -1250,6 +1310,7 @@ function render() {
   // Life habits + support card
   const supportCard = makeCard("生活習慣・サポート", "green", "");
   const scBody = supportCard.querySelector(".card-body");
+  try {
   if (!renderSeasonPlaceholder(scBody, seasonState, a.seasonApi, current)) {
     const life = seasonState.data.life;
     const support = seasonState.data.support;
@@ -1283,6 +1344,10 @@ function render() {
     } else {
       scBody.innerHTML = seasonEmptyHtml();
     }
+  }
+  } catch (e) {
+    console.error("supportCard", e);
+    scBody.innerHTML = '<div class="mandala-empty">このカードを表示できませんでした。時間をおいて開き直してください。</div>';
   }
   body.appendChild(supportCard);
 }
@@ -2475,13 +2540,13 @@ function ensureMameOverlay() {
 }
 async function openMameItem(item) {
   if (!item) return;
-  // 署名付きURLの期限（30分）が近いときは一覧を取り直して、同じ号の新しいURLを使う
-  if (Date.now() > mameListExpires - 60000) {
-    const r = await fetchMameList(true);
-    if (r.mode === "member") {
-      const fresh = r.data.items.filter(function (x) { return x.file && x.file === item.file; })[0];
-      if (fresh) item = fresh;
-    }
+  // 署名付きURLの期限（30分）が近いときは一覧を取り直す。
+  // 2026-11-27：取り直しで期限が延びても、画面の一覧（クリック処理が持つ items）は古いURLのままなので、
+  // 開くたびに最新の一覧から同じ号を引き直す（2つ目の号が「期限切れ」になるのを防ぐ）
+  const r = await fetchMameList(Date.now() > mameListExpires - 60000);
+  if (r && r.mode === "member") {
+    const fresh = r.data.items.filter(function (x) { return x.file && x.file === item.file; })[0];
+    if (fresh) item = fresh;
   }
   const ov = ensureMameOverlay();
   const old = ov.querySelector("iframe");
@@ -2788,6 +2853,7 @@ function submitCoachNote(athleteKey, athleteId) {
     .then(function (res) { return res.json(); })
     .then(function (result) {
       if (result.status !== "ok") throw new Error(result.message || "failed");
+      if (input) input.value = "";
       delete airLogCache[apiUrl];
       render();
     })
@@ -2818,6 +2884,7 @@ function submitCoachReply(athleteKey, athleteId, linkedEntryId, linkedRowId, thr
     .then(function (res) { return res.json(); })
     .then(function (result) {
       if (result.status !== "ok") throw new Error(result.message || "failed");
+      if (input) input.value = "";
       delete airLogCache[apiUrl];
       render();
     })
@@ -3509,6 +3576,23 @@ async function initApp() {
     renderFatalError("データの取得に失敗しました。時間をおいて再度お試しください（" + escHtml(err) + "）。");
   }
 }
+
+// 2026-11-27（見回り）：カード1枚の例外で、ほかのカードまで出なくならないようにする。
+// 例外が出たカードだけ「表示できませんでした」に置き換える（データの形が崩れたときの保険）。
+["makeConditionCoachCard", "makeConditionAthleteCard", "makeCompeteCard", "makeVisionCard", "makeMandalaCard",
+ "makeShortTermGoalCard", "makeGenzaichiCard", "makeTaikaiCard", "makeAirLogCard", "makeTrampolineCard",
+ "makeLibraryCard", "makeCoachNotesCard", "makeTrainingCard"].forEach(function (name) {
+  const f = window[name];
+  if (typeof f !== "function") return;
+  window[name] = function () {
+    try {
+      return f.apply(this, arguments);
+    } catch (e) {
+      console.error(name, e);
+      return makeCard("（表示できませんでした）", "blue", '<div class="mandala-empty">このカードを表示できませんでした。時間をおいて開き直してください。</div>');
+    }
+  };
+});
 
 initApp();
 </script>
