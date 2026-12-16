@@ -622,6 +622,48 @@
   .gz-log .bar i { display: block; height: 100%; background: var(--blue-450); }
   .gz-log .n { text-align: right; color: var(--text-secondary); font-weight: 600; }
   .gz-note { font-size: 11px; color: var(--text-muted); line-height: 1.6; margin-top: 8px; }
+  /* ===== 合宿ノート（最初の目標設定・「今日」カード。2026/12/17追加） ===== */
+  .camp-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--gridline); }
+  .camp-sec:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+  .camp-h { font-size: 12.5px; font-weight: 700; color: var(--text-primary); margin-bottom: 6px; }
+  .camp-note { font-size: 11.5px; color: var(--text-muted); line-height: 1.6; margin: 4px 0 6px; }
+  .camp-label { display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin: 10px 0 4px; }
+  .camp-input {
+    display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 11px; font-size: 16px; line-height: 1.55; font-family: inherit; color: var(--text-primary);
+    background: #fff; resize: vertical; min-height: 68px;
+  }
+  .camp-input.one { min-height: 46px; }
+  .camp-btn {
+    display: block; width: 100%; margin-top: 10px; background: var(--blue-450); color: #fff; border: none;
+    border-radius: 10px; padding: 12px; font-size: 14px; font-weight: 700; font-family: inherit; text-align: center;
+    cursor: pointer;
+  }
+  .camp-btn.secondary { background: var(--page); color: var(--blue-550); border: 1px solid var(--border); }
+  .camp-btn[disabled] { opacity: 0.55; }
+  .camp-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .camp-tile { background: var(--accent-soft); border-radius: 10px; padding: 9px 10px; margin-top: 6px; }
+  .camp-tile .k { font-size: 10.5px; color: var(--blue-450); font-weight: 700; margin-bottom: 3px; }
+  .camp-tile .v { font-size: 13.5px; line-height: 1.6; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .camp-tile.coach { background: var(--gold-soft); }
+  .camp-tile.coach .k { color: var(--gold-text); }
+  .camp-msg { font-size: 12px; font-weight: 700; margin-top: 8px; color: #1f7a45; }
+  .camp-msg.err { color: #b3261e; }
+  .camp-badge { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 999px; padding: 2px 8px; margin: 0 4px 3px 0; }
+  .camp-badge.ask { background: #fdecea; color: #b3261e; }
+  .camp-badge.q { background: var(--gold-soft); color: var(--gold-text); }
+  .camp-badge.ok { background: var(--green-soft); color: #1f7a45; }
+  .camp-badge.none { background: var(--page); color: var(--text-secondary); border: 1px solid var(--gridline); }
+  .camp-list-row { display: block; width: 100%; box-sizing: border-box; text-align: left; background: none; border: none;
+    border-top: 1px solid var(--gridline); padding: 9px 2px; font-family: inherit; cursor: pointer; color: inherit; }
+  .camp-list-row:first-child { border-top: none; }
+  .camp-list-row.cur { background: var(--accent-soft); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+  .camp-list-row .n { font-size: 13.5px; font-weight: 700; margin-right: 6px; }
+  .camp-list-row .t { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin-top: 2px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .camp-past { margin-top: 12px; }
+  .camp-past summary { font-size: 12px; font-weight: 700; color: var(--blue-450); cursor: pointer; padding: 6px 0; }
+  .camp-past .d { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -685,6 +727,8 @@ const AIRLOG_APP_URL = "https://vanwhist.github.io/mic-air-log/";
 // 別のコンディション管理システムを使っている選手には、APIが external:true を返す。
 const CONDITION_API_URL = "https://script.google.com/macros/s/AKfycbz3zl7u2qkUswG3KOGq8IJe9tDXOyr8YKe9PnF5aZwaQsBY_lrKtAkGMV43A2jK83gT4g/exec";
 const CONDITION_APP_URL = "https://vanwhist.github.io/mic-karte/condition/";
+// 合宿ノートAPI（2026/12/17追加。最初の目標設定・毎日の「今日」カード）。空文字にするとカードを出さない（ロールバック手段）。
+const CAMP_API_URL = "https://script.google.com/macros/s/AKfycbzDwjItmZsHgN6xoSinMJ0F9lUlXQCECmkFTNmlageHwMIgcawrJpPsNmk5RAE0SoRr/exec";
 // 濵田匠真専用のウエイトトレーニングログアプリ(まだ全選手共通化されておらず、名簿リゾルバの
 // 管理対象外の一時的な例外。matchNameで引く。他の選手にトレーニングログアプリができたら
 // ここに追記する)。
@@ -1156,12 +1200,15 @@ function renderSeasonPlaceholder(cbody, seasonState, seasonApi, athleteKey) {
 //  - 入力中の文字とフォーカスを、描き直しの前後で保つ（「コーチへ共有」の入力が消えないように）
 //  - 描画中の例外はここで止める。呼んだ側（各APIの読み込み）が「APIの取得失敗」と取り違えないように
 function render() {
+  // 合宿ノートの欄に入力している最中は、少し待ってから描き直す（キーボードや変換が切れないように）
+  if (campShouldDefer()) { campDeferRender(); return; }
   const body = document.getElementById("appBody");
   const kept = {};
   let focusId = null, selS = null, selE = null;
   if (body) {
     body.querySelectorAll("textarea[id], input[id]").forEach(function (el) {
-      if (el.value) kept[el.id] = el.value;
+      // 合宿ノートの欄（camp_…）は自前の下書き（campDraft）で戻す。ここで覚えると、選手を切り替えたとき別の選手の欄に入ってしまう
+      if (el.value && el.id.indexOf("camp_") !== 0) kept[el.id] = el.value;
     });
     const ae = document.activeElement;
     if (ae && ae.id && body.contains(ae)) {
@@ -1204,6 +1251,14 @@ function renderCards() {
 
   const body = document.getElementById("appBody");
   body.innerHTML = "";
+
+  // 合宿ノート (2026/12/17追加)。合宿中は毎日ここから始めるので、いちばん上に置く。
+  //   コーチモード: 全選手の今日の一覧 ＋ 選んでいる選手の今日（課題・返信を書ける）
+  //   選手モード  : 最初の目標設定（まだのとき） / 今日のカード
+  const campListCard = makeCampListCard();
+  if (campListCard) body.appendChild(campListCard);
+  const campCard = makeCampCard(current);
+  if (campCard) body.appendChild(campCard);
 
   // コンディションカード (2026/08/23追加)。毎日見るものなので先頭に置く。
   //   コーチモード: 在籍選手の一覧(タップで選手ごとの詳細)
@@ -3577,11 +3632,527 @@ async function initApp() {
   }
 }
 
+// ============================================================
+// 合宿ノート（2026/12/17追加）：最初の目標設定 と 毎日の「今日」カード
+// ------------------------------------------------------------
+// 保存先は合宿ノートAPI（CAMP_API_URL。新しいスプレッドシート＋Apps Script）。既存のフォーム・シート・APIは使わない。
+// カルテと同じ ?token= をそのまま渡す。サーバー側が名簿で確かめ、選手＝本人の分だけ、コーチ＝在籍選手の分を返す。
+// コーチが書けるのは「コーチが決めた課題」「コーチの返信」だけ。
+// 選手・コーチが書いた文は、必ず escHtml を通して出す。
+// CAMP_API_URL を空文字にすると、このカードは出ない（ロールバック手段）。
+// ============================================================
+var campCache = {};      // 氏名 -> { status, data }
+var campListCache = null; // コーチ用の一覧 { status, data }
+var campUi = { editIntake: false, openPost: false, editTask: false, saving: false, msg: "", msgErr: false };
+var campDraft = {};      // 入力途中の文（id -> 文）。描き直しで消えないように、こちらを正とする
+const CAMP_INTAKE_FIELDS = [
+  ["seasonGoal", "今シーズンの目標", "今シーズン、どうなりたいか。大会の結果でも、できるようになりたいことでも。"],
+  ["campGoal1", "冬休み合宿の目標 ①", "この合宿で、できるようになりたいこと。"],
+  ["campGoal2", "冬休み合宿の目標 ②（あれば）", ""],
+  ["campGoal3", "冬休み合宿の目標 ③（あれば）", ""],
+  ["offGood", "オフシーズンの振り返り：良かったこと・できるようになったこと", "トランポリン、ウォーター、トレーニングなど。"],
+  ["offIssue", "オフシーズンの振り返り：まだ残っている課題", ""],
+  ["offTry", "オフシーズンにやったことで、雪の上で試したいこと", ""]
+];
+const CAMP_POST_FIELDS = [
+  ["content", "今日の練習内容", "何を、どのくらいやったか。"],
+  ["review", "振り返り", "できたこと・できなかったこと・気づいたこと。"],
+  ["question", "コーチに聞きたいこと・確認したいこと（あれば）", ""],
+  ["tomorrow", "明日の目標・意識すること", "ここに書いたことが、明日のカードの「今日の課題」にそのまま出ます。朝に直すこともできます。"]
+];
+
+function campDraftKey() { return "micCampDraft:" + current; }
+// 書きかけは「その日（JST）」の分だけ戻す。きのうの書きかけが、今日の欄に出てこないようにする。
+function campClientDate() {
+  try { return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" }); } catch (e) { return ""; }
+}
+function campLoadDraft() {
+  campDraft = {};
+  try {
+    const o = JSON.parse(localStorage.getItem(campDraftKey()) || "null");
+    if (o && o.date === campClientDate() && o.vals && typeof o.vals === "object") campDraft = o.vals;
+  } catch (e) { /* 読めなければ空のまま */ }
+}
+function campSaveDraft() {
+  try { localStorage.setItem(campDraftKey(), JSON.stringify({ date: campClientDate(), vals: campDraft })); } catch (e) { /* 保存できなくても画面の入力は残る */ }
+}
+// 保存できた分の書きかけを消す。保存中に別の選手へ切り替えていた場合は、保存した選手の分だけを直接消す。
+function campClearDraft(ids, athleteKey) {
+  if (athleteKey === campDraftFor) {
+    ids.forEach(function (id) { delete campDraft[id]; });
+    campSaveDraft();
+    return;
+  }
+  try {
+    const key = "micCampDraft:" + athleteKey;
+    const o = JSON.parse(localStorage.getItem(key) || "null");
+    if (o && o.vals) { ids.forEach(function (id) { delete o.vals[id]; }); localStorage.setItem(key, JSON.stringify(o)); }
+  } catch (e) { /* 消せなくても、次の日には使われない */ }
+}
+var campDraftFor = null;
+function campEnsureDraft() {
+  if (campDraftFor !== current) { campDraftFor = current; campLoadDraft(); }
+}
+// 入力の途中かどうか。途中のあいだは、ほかのカードの読み込み完了による描き直しを少し待たせる
+// （描き直すとスマホのキーボードが閉じたり、かな漢字変換が切れたりするため）。
+var campLastInput = -1e9, campComposing = false, campForce = false, campRetryTimer = null;
+function campIsField(el) { return !!(el && el.id && el.id.indexOf("camp_") === 0); }
+function campShouldDefer() {
+  if (campForce || !campIsField(document.activeElement)) return false;
+  return campComposing || (performance.now() - campLastInput < 1200);
+}
+function campDeferRender() {
+  if (campRetryTimer) return;
+  campRetryTimer = setTimeout(function () { campRetryTimer = null; render(); }, 1300);
+}
+// 合宿カード自身の操作（保存・開閉）は、待たせずにすぐ描き直す
+function campRender() {
+  campForce = true;
+  try { render(); } finally { campForce = false; }
+}
+document.addEventListener("compositionstart", function (ev) { if (campIsField(ev.target)) campComposing = true; });
+document.addEventListener("compositionend", function (ev) { if (campIsField(ev.target)) { campComposing = false; campLastInput = performance.now(); } });
+document.addEventListener("input", function (ev) {
+  const el = ev.target;
+  if (!campIsField(el)) return;
+  campLastInput = performance.now();
+  campDraft[el.id] = el.value;
+  campSaveDraft();
+});
+// 開いたままのページに戻ってきたとき：日付が変わっていたら（または10分以上たっていたら）読み直す。
+// きのうの画面のまま書いて、きのうの記録を上書きしてしまうのを防ぐ。
+function campRefresh() {
+  campCache = {}; campListCache = null; campDraftFor = null; campShownFor = null;
+  campRender();
+}
+function campMaybeRefresh() {
+  if (!CAMP_API_URL || campUi.saving || document.visibilityState === "hidden") return;
+  const c = campCache[current];
+  if (!c || c.status !== "loaded") return;
+  const dayChanged = c.data.today !== campClientDate() && c.loadedOn !== campClientDate();
+  const old = performance.now() - (c.at || 0) > 10 * 60 * 1000;
+  if (dayChanged || (old && !campIsField(document.activeElement))) campRefresh();
+}
+document.addEventListener("visibilitychange", campMaybeRefresh);
+window.addEventListener("pageshow", campMaybeRefresh);
+
+function campUrl(athleteKey, action) {
+  let url = CAMP_API_URL + "?token=" + encodeURIComponent(VIEW_TOKEN || "");
+  if (action) url += "&action=" + action;
+  else if (VIEW_MODE === "coach") url += "&athlete=" + encodeURIComponent(athleteKey);
+  return url;
+}
+// loadedOn＝読み込んだ日（端末の時計）。端末の時計がずれていても、同じ日に何度も読み直さないために持つ
+function campLoaded(data) {
+  return { status: "loaded", data: data, at: performance.now(), loadedOn: campClientDate() };
+}
+function loadCamp(athleteKey) {
+  if (campCache[athleteKey]) return;
+  campCache[athleteKey] = { status: "loading" };
+  fetch(campUrl(athleteKey))
+    .then(res => res.json())
+    .then(data => {
+      campCache[athleteKey] = (data && data.ok) ? campLoaded(data) : { status: "error" };
+      render();
+    })
+    .catch(() => { campCache[athleteKey] = { status: "error" }; render(); });
+}
+function loadCampList() {
+  if (campListCache) return;
+  campListCache = { status: "loading" };
+  fetch(campUrl(null, "list"))
+    .then(res => res.json())
+    .then(data => {
+      campListCache = (data && data.ok) ? { status: "loaded", data: data } : { status: "error" };
+      render();
+    })
+    .catch(() => { campListCache = { status: "error" }; render(); });
+}
+window.campRetry = function () {
+  delete campCache[current];
+  campListCache = null;
+  campRender();
+};
+// 保存。成功したら返ってきた最新の内容でキャッシュを置き換える。失敗しても入力は消さない。
+function campFetchJson(url, opts) {
+  const ctl = new AbortController();
+  const timer = setTimeout(function () { ctl.abort(); }, 30000); // 電波が弱くても、押せないまま固まらないように
+  return fetch(url, Object.assign({ signal: ctl.signal }, opts || {}))
+    .then(res => res.json())
+    .finally(function () { clearTimeout(timer); });
+}
+function campPost(payload, athleteKey, draftIds, after) {
+  if (campUi.saving) return;
+  campUi.saving = true; campUi.msg = ""; campUi.msgErr = false;
+  campRender();
+  payload.token = VIEW_TOKEN || "";
+  const fail = function (msg) {
+    campUi.saving = false;
+    campUi.msg = msg || "保存できませんでした。電波のよい場所でもう一度押してください（書いた文は消えていません）。";
+    campUi.msgErr = true;
+    campRender();
+  };
+  const send = function () {
+    campFetchJson(CAMP_API_URL, { method: "POST", body: JSON.stringify(payload) }) // Content-Type は付けない（プリフライトを避ける）
+      .then(data => {
+        if (data && data.error === "bad_date") { campUi.saving = false; campDateChanged(athleteKey, null); return; }
+        if (data && data.error === "invalid_token") return fail("このURLでは保存できませんでした。担当コーチに確認してください（書いた文は消えていません）。");
+        if (!data || !data.ok) return fail();
+        campUi.saving = false;
+        campCache[athleteKey] = campLoaded(data);
+        campListCache = null;
+        campClearDraft(draftIds, athleteKey);
+        campUi.msg = "保存しました";
+        if (after) after();
+        campRender();
+      })
+      .catch(() => fail());
+  };
+  // 画面の日付と端末の日付がちがうとき（前の日から開いたままのとき）は、先にサーバーの「今日」を確かめる。
+  // 日付が変わっていたら保存せず、読み直して知らせる（きのうの記録を上書きしないため）。
+  if (payload.date && payload.date !== campClientDate()) {
+    campFetchJson(campUrl(athleteKey))
+      .then(fresh => {
+        if (!fresh || !fresh.ok) return fail();
+        if (fresh.today === payload.date) return send(); // 端末の時計がずれているだけ
+        campUi.saving = false;
+        campDateChanged(athleteKey, fresh);
+      })
+      .catch(() => fail());
+    return;
+  }
+  send();
+}
+function campDateChanged(athleteKey, fresh) {
+  if (fresh) campCache[athleteKey] = campLoaded(fresh); else delete campCache[athleteKey];
+  campListCache = null;
+  campUi.msg = "日付が変わっていたので、まだ保存していません。画面を今日の分に直しました。内容を確かめて、もう一度保存してください（書いた文は消えていません）。";
+  campUi.msgErr = true;
+  campRender();
+}
+// 読み込んだときから変えた欄だけを送る（ほかの人があとから書いた欄を、古い内容で上書きしないため）
+function campChanged(fields, base) {
+  const out = {};
+  Object.keys(fields).forEach(function (k) {
+    if (String(fields[k] || "").trim() !== String((base && base[k]) || "").trim()) out[k] = fields[k];
+  });
+  return out;
+}
+
+function campVal(id, saved) {
+  return Object.prototype.hasOwnProperty.call(campDraft, id) ? campDraft[id] : (saved || "");
+}
+function campRead(id, saved) {
+  const el = document.getElementById(id);
+  return el ? el.value : campVal(id, saved);
+}
+function campTextarea(id, saved, placeholder, one) {
+  return '<textarea class="camp-input' + (one ? " one" : "") + '" id="' + id + '" rows="' + (one ? 1 : 3) + '" placeholder="' +
+    escHtml(placeholder || "") + '">' + escHtml(campVal(id, saved)) + '</textarea>';
+}
+function campTile(k, v, cls) {
+  if (!v) return "";
+  return '<div class="camp-tile' + (cls ? " " + cls : "") + '"><div class="k">' + escHtml(k) + '</div><div class="v">' + escHtml(v) + '</div></div>';
+}
+function campMsgHtml() {
+  if (!campUi.msg) return "";
+  return '<div class="camp-msg' + (campUi.msgErr ? " err" : "") + '">' + escHtml(campUi.msg) + '</div>';
+}
+function campDateLabel(ymd) {
+  const p = String(ymd || "").split("-");
+  if (p.length !== 3) return "";
+  const w = "日月火水木金土"[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()];
+  return (+p[1]) + "/" + (+p[2]) + "（" + w + "）";
+}
+function campShift(ymd, days) {
+  const p = String(ymd).split("-");
+  return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + days)).toISOString().slice(0, 10);
+}
+function campDay(data, ymd) {
+  return (data.days || []).filter(function (d) { return d.date === ymd; })[0] || null;
+}
+// 目標設定シートに回答がある選手は、その「今年のシーズン目標」を最初から入れておく
+function campSeasonPrefill(athleteKey) {
+  try {
+    const st = getSeasonState(ATHLETES[athleteKey], athleteKey);
+    const s = st && st.status === "loaded" && st.data && st.data.season;
+    if (!s) return "";
+    return Object.entries(s).filter(function (e) { return e[1]; })
+      .map(function (e) { return e[0] + "：" + e[1]; }).join("\n");
+  } catch (e) { return ""; }
+}
+
+// ---- 選手：最初の目標設定 ----
+function campIntakeFormHtml(data, athleteKey) {
+  const it = data.intake || {};
+  const first = !data.intake;
+  const pre = first ? campSeasonPrefill(athleteKey) : "";
+  let h = '<div class="camp-note">' + (first
+    ? "合宿が始まる前に書きます。あとから何度でも直せます。キーボードのマイクで話しても入力できます。"
+    : "直したところを保存すると、上書きされます。") + '</div>';
+  if (pre && !Object.prototype.hasOwnProperty.call(campDraft, "camp_seasonGoal")) {
+    h += '<div class="camp-note">「今シーズンの目標」には、前に目標設定シートへ書いた内容を入れてあります。いまの気持ちに合わせて直してください。</div>';
+  }
+  CAMP_INTAKE_FIELDS.forEach(function (f) {
+    const saved = it[f[0]] || (f[0] === "seasonGoal" ? pre : "");
+    h += '<label class="camp-label" for="camp_' + f[0] + '">' + escHtml(f[1]) + '</label>' +
+      campTextarea("camp_" + f[0], saved, f[2], /campGoal[23]/.test(f[0]));
+  });
+  h += '<button class="camp-btn" onclick="campSaveIntake()"' + (campUi.saving ? " disabled" : "") + '>' +
+    (campUi.saving ? "保存中…" : "保存する") + '</button>';
+  if (!first) h += '<button class="camp-btn secondary" onclick="campEditIntake(false)">やめる</button>';
+  h += campMsgHtml();
+  return h;
+}
+window.campSaveIntake = function () {
+  const data = campCache[current].data;
+  const it = data.intake || {};
+  const pre = data.intake ? "" : campSeasonPrefill(current);
+  const fields = {};
+  CAMP_INTAKE_FIELDS.forEach(function (f) {
+    fields[f[0]] = campRead("camp_" + f[0], it[f[0]] || (f[0] === "seasonGoal" ? pre : ""));
+  });
+  if (!fields.seasonGoal.trim() && !fields.campGoal1.trim()) {
+    campUi.msg = "「今シーズンの目標」か「冬休み合宿の目標 ①」のどちらかは書いてください。"; campUi.msgErr = true;
+    campRender();
+    return;
+  }
+  campPost({ action: "saveIntake", fields: fields }, current,
+    CAMP_INTAKE_FIELDS.map(function (f) { return "camp_" + f[0]; }),
+    function () { campUi.editIntake = false; window.scrollTo({ top: 0, behavior: "auto" }); });
+};
+window.campEditIntake = function (on) {
+  campUi.editIntake = !!on; campUi.msg = "";
+  campRender();
+  window.scrollTo({ top: 0, behavior: "auto" });
+};
+
+function campGoalsHtml(it) {
+  const goals = [it.campGoal1, it.campGoal2, it.campGoal3].filter(String);
+  return campTile("冬休み合宿の目標", goals.map(function (g, i) { return (goals.length > 1 ? "①②③"[i] + " " : "") + g; }).join("\n"));
+}
+function campIntakeAllHtml(it) {
+  return campTile("今シーズンの目標", it.seasonGoal) + campGoalsHtml(it) +
+    campTile("オフシーズン：良かったこと", it.offGood) + campTile("オフシーズン：残っている課題", it.offIssue) +
+    campTile("雪の上で試したいこと", it.offTry);
+}
+function campPastHtml(data, skipDate) {
+  const days = (data.days || []).filter(function (d) { return d.date !== skipDate; });
+  if (!days.length) return "";
+  return '<details class="camp-past"><summary>これまでの記録（' + days.length + '日分）</summary>' +
+    days.map(function (d) {
+      return '<div class="d">' + escHtml(campDateLabel(d.date)) + '</div>' +
+        campTile("コーチからの課題", d.coachTask, "coach") + campTile("課題・目標", d.task) +
+        campTile("練習内容", d.content) + campTile("振り返り", d.review) + campTile("コーチに聞きたいこと", d.question) +
+        campTile("コーチから", d.coachReply, "coach") + campTile("次の日の目標・意識すること", d.tomorrow);
+    }).join("") + '</details>';
+}
+
+// ---- 選手：今日 ----
+function campTodayHtml(data) {
+  const today = data.today;
+  const day = campDay(data, today) || {};
+  const prev = campDay(data, campShift(today, -1)) || {};
+  const it = data.intake;
+  let h = '<div class="camp-sec">' + campGoalsHtml(it) +
+    '<div class="mandala-summary"><span></span><a class="mandala-link" href="javascript:void(0)" onclick="campEditIntake(true)">最初の目標設定を見る・直す →</a></div></div>';
+
+  // 今日の課題・目標
+  h += '<div class="camp-sec"><div class="camp-h">今日の課題・目標</div>';
+  h += campTile("コーチからの課題", day.coachTask, "coach");
+  const hasTask = !!day.task;
+  if (day.taskMode === "coach" && !day.coachTask && !hasTask) {
+    h += '<div class="camp-note">「コーチに決めてもらう」で送りました。思いついたら、自分で書いてもかまいません。</div>';
+  }
+  // きのうの夜に書いた「明日の目標・意識すること」は、朝に何もしなくても今日の課題として出す（朝は時間がないため）
+  const fromPrev = !hasTask && !!prev.tomorrow;
+  if ((hasTask || fromPrev) && !campUi.editTask) {
+    h += (hasTask ? campTile("自分で決めた課題", day.task) : campTile("自分で決めた課題（きのうの夜に書いた分）", prev.tomorrow)) +
+      '<button class="camp-btn secondary" onclick="campEditTask(true)">' + (hasTask ? "課題を直す" : "今日の雪や天気に合わせて直す") + '</button>';
+  } else {
+    h += campTextarea("camp_task", day.task || (fromPrev ? prev.tomorrow : ""), "今日、何を意識して滑るか。1〜2個にしぼる。");
+    if (hasTask) {
+      h += '<button class="camp-btn" onclick="campSaveTask(\'self\')"' + (campUi.saving ? " disabled" : "") + '>課題を保存する</button>';
+    } else {
+      h += '<div class="camp-row2"><button class="camp-btn" onclick="campSaveTask(\'self\')"' + (campUi.saving ? " disabled" : "") + '>自分で決めて保存</button>' +
+        '<button class="camp-btn secondary" onclick="campSaveTask(\'coach\')"' + (campUi.saving ? " disabled" : "") + '>コーチに決めてもらう</button></div>';
+      if (fromPrev) h += '<button class="camp-btn secondary" onclick="campEditTask(false)">やめる（きのうの夜に書いた分のままにする）</button>';
+    }
+  }
+  h += '</div>';
+
+  // 練習後の記入
+  const posted = CAMP_POST_FIELDS.some(function (f) { return day[f[0]]; });
+  h += '<div class="camp-sec"><div class="camp-h">練習が終わったら</div>';
+  if (campUi.openPost) {
+    h += '<div class="camp-note">キーボードのマイクで話しても入力できます。短くてかまいません。</div>';
+    CAMP_POST_FIELDS.forEach(function (f) {
+      h += '<label class="camp-label" for="camp_' + f[0] + '">' + escHtml(f[1]) + '</label>' + campTextarea("camp_" + f[0], day[f[0]], f[2]);
+    });
+    h += '<button class="camp-btn" onclick="campSavePost()"' + (campUi.saving ? " disabled" : "") + '>' + (campUi.saving ? "保存中…" : "保存する") + '</button>' +
+      '<button class="camp-btn secondary" onclick="campOpenPost(false)">とじる</button>';
+  } else {
+    if (posted) {
+      h += campTile("練習内容", day.content) + campTile("振り返り", day.review) +
+        campTile("コーチに聞きたいこと", day.question) + campTile("明日の目標・意識すること", day.tomorrow);
+    }
+    h += '<button class="camp-btn' + (posted ? " secondary" : "") + '" onclick="campOpenPost(true)">' + (posted ? "今日の記入を直す" : "今日の記入をする") + '</button>';
+  }
+  h += campTile("コーチから", day.coachReply, "coach");
+  h += '<a class="camp-btn secondary" href="' + escHtml(CONDITION_APP_URL + "?token=" + encodeURIComponent(VIEW_TOKEN || "")) +
+    '" target="_blank" rel="noopener">コンディションを記録する →</a>';
+  h += campMsgHtml() + '</div>';
+
+  h += campPastHtml(data, today);
+  h += '<details class="camp-past"><summary>このページをホーム画面に置く</summary><div class="camp-note">' +
+    'iPhone：Safariで開いて、共有ボタン（□に↑）→「ホーム画面に追加」。<br>Android：Chromeで開いて、右上の︙→「ホーム画面に追加」。<br>' +
+    'できたアイコンを押すと、毎日このページがすぐ開きます。このページのURLは自分専用なので、ほかの人に送らないでください。</div></details>';
+  return h;
+}
+window.campEditTask = function (on) { campUi.editTask = !!on; campUi.msg = ""; campRender(); };
+window.campOpenPost = function (on) { campUi.openPost = !!on; campUi.msg = ""; campRender(); };
+window.campSaveTask = function (mode) {
+  const data = campCache[current].data;
+  const day = campDay(data, data.today) || {};
+  const prev = campDay(data, campShift(data.today, -1)) || {};
+  const task = campRead("camp_task", day.task || prev.tomorrow || "").trim();
+  if (mode === "self" && !task) {
+    campUi.msg = "課題を書いてから保存してください。思いつかないときは「コーチに決めてもらう」を押します。"; campUi.msgErr = true;
+    campRender();
+    return;
+  }
+  // 「コーチに決めてもらう」は、書きかけの文を課題としては保存しない（コーチが見て決める）
+  const fields = mode === "coach" ? { taskMode: "coach" } : { taskMode: "self", task: task };
+  campPost({ action: "saveDay", date: data.today, fields: fields }, current, ["camp_task"], function () { campUi.editTask = false; });
+};
+window.campSavePost = function () {
+  const data = campCache[current].data;
+  const day = campDay(data, data.today) || {};
+  const fields = {};
+  CAMP_POST_FIELDS.forEach(function (f) { fields[f[0]] = campRead("camp_" + f[0], day[f[0]]); });
+  if (!CAMP_POST_FIELDS.some(function (f) { return fields[f[0]].trim(); })) {
+    campUi.msg = "どれか1つは書いてから保存してください。"; campUi.msgErr = true;
+    campRender();
+    return;
+  }
+  const changed = campChanged(fields, day);
+  if (!Object.keys(changed).length) { campUi.openPost = false; campUi.msg = ""; campRender(); return; }
+  campPost({ action: "saveDay", date: data.today, fields: changed }, current,
+    CAMP_POST_FIELDS.map(function (f) { return "camp_" + f[0]; }), function () { campUi.openPost = false; });
+};
+
+// ---- コーチ：選んでいる選手の今日 ----
+function campCoachHtml(data, athleteKey) {
+  const today = data.today;
+  const day = campDay(data, today) || {};
+  const prev = campDay(data, campShift(today, -1)) || {};
+  let h = "";
+  if (!data.intake) {
+    h += '<div class="mandala-empty">最初の目標設定は、まだ書かれていません。</div>';
+  } else {
+    h += '<details class="camp-past" style="margin-top:0"><summary>最初の目標設定（' + escHtml(data.intake.updated || "") + '）</summary>' +
+      campIntakeAllHtml(data.intake) + '</details>' + campGoalsHtml(data.intake);
+  }
+  h += '<div class="camp-sec"><div class="camp-h">今日の課題・目標</div>';
+  if (day.taskMode === "coach" && !day.coachTask) h += '<span class="camp-badge ask">コーチに決めてほしい</span>';
+  h += campTile("選手が決めた課題", day.task) + campTile("コーチからの課題", day.coachTask, "coach");
+  if (!day.task) h += campTile("選手が決めた課題（前日の夜に書いた分）", prev.tomorrow);
+  if (!day.task && !day.coachTask && !prev.tomorrow) h += '<div class="mandala-empty">今日の課題は、まだ書かれていません。</div>';
+  h += '</div>';
+  h += '<div class="camp-sec"><div class="camp-h">練習後の記入</div>';
+  if (CAMP_POST_FIELDS.some(function (f) { return day[f[0]]; })) {
+    h += campTile("練習内容", day.content) + campTile("振り返り", day.review) +
+      campTile("コーチに聞きたいこと", day.question, "coach") + campTile("明日の目標・意識すること", day.tomorrow);
+  } else {
+    h += '<div class="mandala-empty">まだ書かれていません。</div>';
+  }
+  h += campTile("コーチの返信" + (day.coachName ? "（" + day.coachName + "）" : ""), day.coachReply, "coach") + '</div>';
+  h += '<div class="camp-sec"><div class="camp-h">コーチから書く（書かなくてもかまいません）</div>' +
+    '<label class="camp-label" for="camp_coachTask">今日の課題（選手のカードの一番上に出ます）</label>' + campTextarea("camp_coachTask", day.coachTask, "") +
+    '<label class="camp-label" for="camp_coachReply">返信・ひとこと</label>' + campTextarea("camp_coachReply", day.coachReply, "") +
+    '<button class="camp-btn" onclick="campSaveCoach()"' + (campUi.saving ? " disabled" : "") + '>' + (campUi.saving ? "保存中…" : "保存する（選手に見えます）") + '</button>' +
+    campMsgHtml() + '</div>';
+  h += campPastHtml(data, today);
+  return h;
+}
+window.campSaveCoach = function () {
+  const data = campCache[current].data;
+  const day = campDay(data, data.today) || {};
+  if (campShownFor !== current || data.name !== current) return; // 表示中の選手と保存先がずれているときは送らない
+  const fields = campChanged({ coachTask: campRead("camp_coachTask", day.coachTask), coachReply: campRead("camp_coachReply", day.coachReply) }, day);
+  if (!Object.keys(fields).length) { campUi.msg = "変えたところがありません。"; campUi.msgErr = true; campRender(); return; }
+  campPost({ action: "saveCoach", athlete: current, date: data.today, fields: fields }, current, Object.keys(fields).map(function (k) { return "camp_" + k; }));
+};
+
+// ---- コーチ：全選手の一覧 ----
+function makeCampListCard() {
+  if (!CAMP_API_URL || VIEW_MODE !== "coach") return null;
+  loadCampList();
+  const c = campListCache;
+  if (!c || c.status === "loading") return makeCard("今日の課題（全選手）", "gold", '<div class="mandala-empty">読み込み中…</div>');
+  if (c.status === "error") {
+    return makeCard("今日の課題（全選手）", "gold", '<div class="mandala-empty">一覧を取得できませんでした。</div>' +
+      '<div class="mandala-summary"><a class="mandala-link" href="javascript:void(0)" onclick="campRetry()">再読み込み →</a></div>');
+  }
+  const rows = c.data.athletes || [];
+  const html = rows.map(function (r, i) {
+    const d = r.day || {};
+    let b = "";
+    if (!r.intakeDone) b += '<span class="camp-badge none">目標設定まだ</span>';
+    if (d.taskMode === "coach" && !d.coachTask && !d.task) b += '<span class="camp-badge ask">課題を決めてほしい</span>';
+    if (d.question && !d.coachReply) b += '<span class="camp-badge q">質問あり</span>';
+    if (d.content || d.review) b += '<span class="camp-badge ok">練習後の記入あり</span>';
+    const task = d.coachTask || d.task || "";
+    const line = task ? "課題：" + task : (r.prevTomorrow ? "課題（前日の夜に書いた分）：" + r.prevTomorrow : "今日の課題はまだ");
+    return '<button class="camp-list-row' + (r.name === current ? " cur" : "") + '" onclick="campPick(' + i + ')">' +
+      '<span class="n">' + escHtml(r.name) + '</span>' + b + '<div class="t">' + escHtml(line) + '</div></button>';
+  }).join("");
+  return makeCard("今日の課題（全選手）" + escHtml(campDateLabel(c.data.today)), "gold",
+    html + '<div class="mandala-empty" style="padding-top:8px;">名前を押すと、その選手のカルテに切り替わります。</div>');
+}
+window.campPick = function (i) {
+  const rows = (campListCache && campListCache.data && campListCache.data.athletes) || [];
+  const name = rows[i] && rows[i].name;
+  if (!name || !ATHLETES[name]) return;
+  const btn = Array.prototype.filter.call(document.querySelectorAll("#selector button"), function (b) {
+    return b.textContent === name;
+  })[0];
+  if (btn) btn.click(); // 選手タブを押したのと同じ動き（ほかのカードの開閉も戻る）
+};
+
+// ---- カード本体（選手・コーチ共通の入口） ----
+var campShownFor = null;
+function makeCampCard(athleteKey) {
+  if (!CAMP_API_URL) return null;
+  campEnsureDraft();
+  if (campShownFor !== athleteKey) { // 選手を切り替えたら、開閉とメッセージを戻す
+    campShownFor = athleteKey;
+    campUi.editIntake = false; campUi.msg = ""; campUi.msgErr = false;
+    // 書きかけが残っているとき（アプリを切り替えて開き直したときなど）は、その入力欄を開いた状態で出す
+    const has = function (id) { return !!campDraft[id]; };
+    campUi.editTask = has("camp_task");
+    campUi.openPost = CAMP_POST_FIELDS.some(function (f) { return has("camp_" + f[0]); });
+  }
+  loadCamp(athleteKey);
+  const c = campCache[athleteKey];
+  const coach = VIEW_MODE === "coach";
+  if (!c || c.status === "loading") return makeCard("今日", "gold", '<div class="mandala-empty">読み込み中…</div>');
+  if (c.status === "error") {
+    return makeCard("今日", "gold", '<div class="mandala-empty">合宿ノートを取得できませんでした。時間をおいて、もう一度お試しください。</div>' +
+      '<div class="mandala-summary"><a class="mandala-link" href="javascript:void(0)" onclick="campRetry()">再読み込み →</a></div>');
+  }
+  const data = c.data;
+  const dateLabel = escHtml(campDateLabel(data.today));
+  if (coach) return makeCard("今日 " + dateLabel + "：" + escHtml(athleteKey), "gold", campCoachHtml(data, athleteKey));
+  if (!data.intake || campUi.editIntake) return makeCard("冬休み合宿　最初の目標設定", "gold", campIntakeFormHtml(data, athleteKey));
+  return makeCard("今日 " + dateLabel, "gold", campTodayHtml(data));
+}
+
 // 2026-11-27（見回り）：カード1枚の例外で、ほかのカードまで出なくならないようにする。
 // 例外が出たカードだけ「表示できませんでした」に置き換える（データの形が崩れたときの保険）。
 ["makeConditionCoachCard", "makeConditionAthleteCard", "makeCompeteCard", "makeVisionCard", "makeMandalaCard",
  "makeShortTermGoalCard", "makeGenzaichiCard", "makeTaikaiCard", "makeAirLogCard", "makeTrampolineCard",
- "makeLibraryCard", "makeCoachNotesCard", "makeTrainingCard"].forEach(function (name) {
+ "makeLibraryCard", "makeCoachNotesCard", "makeTrainingCard", "makeCampCard", "makeCampListCard"].forEach(function (name) {
   const f = window[name];
   if (typeof f !== "function") return;
   window[name] = function () {
