@@ -661,6 +661,15 @@
   .camp-list-row .n { font-size: 13.5px; font-weight: 700; margin-right: 6px; }
   .camp-list-row .t { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin-top: 2px;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .camp-seen { font-size: 11.5px; color: var(--text-muted); text-align: right; margin-top: 4px; }
+  .camp-list-item { border-top: 1px solid var(--gridline); }
+  .camp-list-item:first-child { border-top: none; }
+  .camp-list-item .camp-list-row { border-top: none; }
+  .camp-list-note { display: flex; gap: 8px; align-items: flex-start; padding: 0 2px 9px; }
+  .camp-list-note .x { flex: 1; font-size: 12px; line-height: 1.55; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .camp-list-note .x b { color: var(--blue-450); font-size: 10.5px; }
+  .camp-good { flex: none; font-family: inherit; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 6px 12px; border: 1px solid var(--border); background: var(--page); color: var(--blue-550); cursor: pointer; }
+  .camp-good.done { border-color: transparent; background: var(--green-soft); color: #1f7a45; cursor: default; }
   .camp-past { margin-top: 12px; }
   .camp-past summary { font-size: 12px; font-weight: 700; color: var(--blue-450); cursor: pointer; padding: 6px 0; }
   .camp-past .d { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-top: 10px; }
@@ -3653,7 +3662,7 @@ async function initApp() {
 // ============================================================
 var campCache = {};      // 氏名 -> { status, data }
 var campListCache = null; // コーチ用の一覧 { status, data }
-var campUi = { editIntake: false, step: 0, openPost: false, editTask: false, saving: false, msg: "", msgErr: false };
+var campUi = { editIntake: false, step: 0, openPost: false, openCool: false, editTask: false, more: false, saving: false, msg: "", msgErr: false };
 var campDraft = {};      // 入力途中の文（id -> 文）。描き直しで消えないように、こちらを正とする
 // 最初の目標設定（2026/12/17 城さん確定の問い）。3つの画面に分けて、1画面に2問まで。必須は最初の1問だけ。
 // 各欄：[キー, 問い, 書き出しの例, { req:必須, one:1行, consult:「まだ決まっていない」を選べる }]
@@ -3676,12 +3685,46 @@ const CAMP_INTAKE_STEPS = [
   ] }
 ];
 const CAMP_INTAKE_FIELDS = [].concat.apply([], CAMP_INTAKE_STEPS.map(function (s) { return s.fields; }));
+// 2026/12/19：練習ノートとして、まず「今日どうだった？」「明日なにやる？」の2つだけを出す。
+//   4つ目の値 more:true の欄は「もっと書く（書かなくてOK）」の中に畳む。保存する項目（キー）は前と同じ。
 const CAMP_POST_FIELDS = [
-  ["content", "今日の練習内容", "何を、どのくらいやったか。"],
-  ["review", "振り返り", "できたこと・できなかったこと・気づいたこと。"],
-  ["question", "コーチに聞きたいこと・確認したいこと（あれば）", ""],
-  ["tomorrow", "明日の目標・意識すること", "ここに書いたことが、明日のカードの「今日の課題」にそのまま出ます。朝に直すこともできます。"]
+  ["review", "今日どうだった？", "今日の課題はどうだった？ 1行でOK。"],
+  ["tomorrow", "明日なにやる？", "ここに書いたことが、明日のカードの「今日の課題」にそのまま出ます。朝に直すこともできます。"],
+  ["content", "今日の練習内容", "何を、どのくらいやったか。", { more: true }],
+  ["question", "コーチに聞きたいこと・確認したいこと（あれば）", "", { more: true }]
 ];
+
+// クールの振り返り（2026/12/19追加）。オフの日に、選手が自分で開いて書く。日付では決めない（オフの日は予定で変わるため）
+const CAMP_COOL_FIELDS = [
+  ["coolGood", "このクールで、できるようになったこと・つかめたことは？", "例：〜が、前より〜になった。"],
+  ["coolNext", "次のクールでやることは？", "ここに書いたことが、次の練習の日の「今日の課題」にそのまま出ます。"]
+];
+// コーチが読んだ印（👍）。返事を書かなくても、読んだことだけが小さく伝わる
+function campSeenHtml(d) { return (d && d.coachSeen) ? '<div class="camp-seen">👍 コーチ</div>' : ""; }
+function campHasNote(d) {
+  return !!d && (d.content || d.review || d.question || d.tomorrow || d.coolGood || d.coolNext);
+}
+function campGoodBtn(athlete, d) {
+  if (!campHasNote(d)) return "";
+  if (d.coachSeen) return '<span class="camp-good done">👍 済み</span>';
+  return '<button class="camp-good" data-a="' + escHtml(athlete) + '" data-d="' + escHtml(d.date) + '" onclick="campGood(this)"' + (campUi.saving ? " disabled" : "") + '>👍 読んだ</button>';
+}
+window.campGood = function (el) {
+  const a = el.getAttribute("data-a"), d = el.getAttribute("data-d");
+  if (VIEW_MODE !== "coach" || !a || !ATHLETES[a]) return;
+  campPost({ action: "saveCoach", athlete: a, date: d, fields: { coachSeen: "1" } }, a, []);
+};
+// このクールの日（前にクールの振り返りを書いた日のあとから、きょうまで）。新しい日が上
+function campCoolDays(data) {
+  const out = [];
+  (data.days || []).some(function (d) {
+    if (d.date > data.today) return false;
+    if (d.date < data.today && (d.coolGood || d.coolNext)) return true;
+    if (d.task || d.review || d.tomorrow) out.push(d);
+    return false;
+  });
+  return out;
+}
 
 function campDraftKey() { return "micCampDraft:" + current; }
 // 書きかけは「その日（JST）」の分だけ戻す。きのうの書きかけが、今日の欄に出てこないようにする。
@@ -3840,7 +3883,8 @@ function campPost(payload, athleteKey, draftIds, after) {
   };
   // 画面の日付と端末の日付がちがうとき（前の日から開いたままのとき）は、先にサーバーの「今日」を確かめる。
   // 日付が変わっていたら保存せず、読み直して知らせる（きのうの記録を上書きしないため）。
-  if (payload.date && payload.date !== campClientDate()) {
+  // コーチの👍は、きのうのノートにも付けられる（日付の確かめはサーバー側だけ）
+  if (payload.date && payload.date !== campClientDate() && !(payload.fields && payload.fields.coachSeen)) {
     campFetchJson(campUrl(athleteKey))
       .then(fresh => {
         if (!fresh || !fresh.ok) return fail();
@@ -3951,7 +3995,7 @@ function campIntakeFormHtml(data, athleteKey) {
     h += '<div class="camp-steps">' + CAMP_INTAKE_STEPS.map(function (s, i) {
       return '<span class="' + (i === step ? "cur" : (i < step ? "done" : "")) + '">' + (i + 1) + " " + escHtml(s.title) + '</span>';
     }).join("") + '</div>';
-    if (step === 0) h += '<div class="camp-note">合宿が始まる前に書きます。1〜2文でかまいません。キーボードのマイクで話しても入力できます。あとから何度でも直せます。</div>';
+    if (step === 0) h += '<div class="camp-note">この合宿の練習ノートです。シーズンの目標、合宿の目標、今日やること、の順に自分で決めていきます。<br>合宿が始まる前に書きます。1〜2文でかまいません。キーボードのマイクで話しても入力できます。あとから何度でも直せます。</div>';
   } else {
     h += '<div class="camp-note">直したところを保存すると、上書きされます。</div>';
   }
@@ -4074,12 +4118,15 @@ function campFirstDay(data) {
 function campPastHtml(data, skipDate) {
   const days = (data.days || []).filter(function (d) { return d.date !== skipDate; });
   if (!days.length) return "";
-  return '<details class="camp-past"><summary>これまでの記録（' + days.length + '日分）</summary>' +
+  return '<details class="camp-past"><summary>合宿ノート（' + days.length + '日分）</summary>' +
     days.map(function (d) {
       return '<div class="d">' + escHtml(campDateLabel(d.date)) + '</div>' +
         campTile("コーチからの課題", d.coachTask, "coach") + campTile("課題・目標", d.task) +
-        campTile("練習内容", d.content) + campTile("振り返り", d.review) + campTile("コーチに聞きたいこと", d.question) +
-        campTile("コーチから", d.coachReply, "coach") + campTile("次の日の目標・意識すること", d.tomorrow);
+        campTile("どうだった", d.review) + campTile("次の日にやること", d.tomorrow) +
+        campTile("練習内容", d.content) + campTile("コーチに聞きたいこと", d.question) +
+        campTile("クールの振り返り：できるようになったこと・つかめたこと", d.coolGood) + campTile("クールの振り返り：次のクールでやること", d.coolNext) +
+        campTile("コーチから", d.coachReply, "coach") +
+        (VIEW_MODE === "coach" ? (campGoodBtn(data.name, d) ? '<div class="camp-seen">' + campGoodBtn(data.name, d) + '</div>' : "") : campSeenHtml(d));
     }).join("") + '</details>';
 }
 
@@ -4101,14 +4148,15 @@ function campTodayHtml(data) {
   }
   // きのうの夜に書いた「明日の目標・意識すること」は、朝に何もしなくても今日の課題として出す（朝は時間がないため）
   //   合宿の最初の日は、最初の目標設定の「最初の日は何から始める？」を同じように出す
-  const first = (!hasTask && !prev.tomorrow) ? campFirstDay(data) : "";
+  const first = (!hasTask && !prev.tomorrow && !prev.coolNext) ? campFirstDay(data) : "";
   const beforeCamp = today < CAMP_START;
-  const carried = hasTask ? "" : (prev.tomorrow || (beforeCamp ? "" : first));
+  const prevNext = prev.tomorrow || prev.coolNext || ""; // オフの日に書いた「次のクールでやること」も、次の日の課題として出す
+  const carried = hasTask ? "" : (prevNext || (beforeCamp ? "" : first));
   const fromPrev = !!carried;
   if (beforeCamp && first && !hasTask) h += campTile("合宿の最初の日（" + campDateLabel(CAMP_START) + "）の課題", first);
   if ((hasTask || fromPrev) && !campUi.editTask) {
     h += (hasTask ? campTile("自分で決めた課題", day.task)
-        : campTile(prev.tomorrow ? "自分で決めた課題（きのうの夜に書いた分）" : "自分で決めた課題（最初の目標設定で書いた分）", carried)) +
+        : campTile(prevNext ? "自分で決めた課題（" + (prev.tomorrow ? "きのうの夜に書いた分" : "きのう書いた分") + "）" + (prev.coachSeen ? " 👍" : "") : "自分で決めた課題（最初の目標設定で書いた分）", carried)) +
       '<button class="camp-btn secondary" onclick="campEditTask(true)">' + (hasTask ? "課題を直す" : "今日の雪や天気に合わせて直す") + '</button>';
   } else {
     h += campTextarea("camp_task", day.task || carried, "今日、何を意識して滑るか。1〜2個にしぼる。");
@@ -4127,19 +4175,49 @@ function campTodayHtml(data) {
   h += '<div class="camp-sec"><div class="camp-h">練習が終わったら</div>';
   if (campUi.openPost) {
     h += '<div class="camp-note">キーボードのマイクで話しても入力できます。短くてかまいません。</div>';
-    CAMP_POST_FIELDS.forEach(function (f) {
-      h += '<label class="camp-label" for="camp_' + f[0] + '">' + escHtml(f[1]) + '</label>' + campTextarea("camp_" + f[0], day[f[0]], f[2]);
-    });
+    const postField = function (f) {
+      return '<label class="camp-label" for="camp_' + f[0] + '">' + escHtml(f[1]) + '</label>' + campTextarea("camp_" + f[0], day[f[0]], f[2]);
+    };
+    const moreFields = CAMP_POST_FIELDS.filter(function (f) { return f[3] && f[3].more; });
+    CAMP_POST_FIELDS.forEach(function (f) { if (!(f[3] && f[3].more)) h += postField(f); });
+    // 書いてある欄があるとき・開いたあとは、描き直しても開いたままにする
+    const moreOpen = campUi.more || moreFields.some(function (f) { return campVal("camp_" + f[0], day[f[0]]); });
+    h += '<details class="camp-past camp-more"' + (moreOpen ? " open" : "") + ' ontoggle="campUi.more = this.open"><summary>もっと書く（書かなくてOK）</summary>' +
+      moreFields.map(postField).join("") + '</details>';
     h += '<button class="camp-btn" onclick="campSavePost()"' + (campUi.saving ? " disabled" : "") + '>' + (campUi.saving ? "保存中…" : "保存する") + '</button>' +
       '<button class="camp-btn secondary" onclick="campOpenPost(false)">とじる</button>';
   } else {
     if (posted) {
-      h += campTile("練習内容", day.content) + campTile("振り返り", day.review) +
-        campTile("コーチに聞きたいこと", day.question) + campTile("明日の目標・意識すること", day.tomorrow);
+      h += campTile("今日どうだった", day.review) + campTile("明日なにやる", day.tomorrow) +
+        campTile("練習内容", day.content) + campTile("コーチに聞きたいこと", day.question);
     }
-    h += '<button class="camp-btn' + (posted ? " secondary" : "") + '" onclick="campOpenPost(true)">' + (posted ? "今日の記入を直す" : "今日の記入をする") + '</button>';
+    if (posted) h += campSeenHtml(day);
+    h += '<button class="camp-btn' + (posted ? " secondary" : "") + '" onclick="campOpenPost(true)">' + (posted ? "今日のノートを直す" : "今日のノートを書く") + '</button>';
   }
   h += campTile("コーチから", day.coachReply, "coach");
+  // クールの振り返り（オフの日に書く）
+  const cooled = !!(day.coolGood || day.coolNext);
+  if (campUi.openCool) {
+    h += '<div class="camp-h" style="margin-top:14px;">クールの振り返り</div>';
+    const cd = campCoolDays(data);
+    if (cd.length) {
+      h += '<div class="camp-note quote">このクールのノート<br>' + cd.slice().reverse().map(function (d) {
+        const t = d.task || "";
+        return escHtml(campDateLabel(d.date)) + "　" + escHtml([t ? "課題：" + t : "", d.review ? "どうだった：" + d.review : ""].filter(String).join("／") || ("明日：" + d.tomorrow));
+      }).join("<br>") + '</div>';
+    }
+    CAMP_COOL_FIELDS.forEach(function (f) {
+      h += '<label class="camp-label" for="camp_' + f[0] + '">' + escHtml(f[1]) + '</label>' + campTextarea("camp_" + f[0], day[f[0]], f[2]);
+    });
+    h += '<button class="camp-btn" onclick="campSaveCool()"' + (campUi.saving ? " disabled" : "") + '>' + (campUi.saving ? "保存中…" : "保存する") + '</button>' +
+      '<button class="camp-btn secondary" onclick="campOpenCool(false)">とじる</button>';
+  } else {
+    if (cooled) {
+      h += campTile("クールの振り返り：できるようになったこと・つかめたこと", day.coolGood) + campTile("クールの振り返り：次のクールでやること", day.coolNext);
+      if (!posted) h += campSeenHtml(day);
+    }
+    h += '<button class="camp-btn secondary" onclick="campOpenCool(true)">' + (cooled ? "クールの振り返りを直す" : "オフの日：クールの振り返りを書く") + '</button>';
+  }
   h += '<a class="camp-btn secondary" href="' + escHtml(CONDITION_APP_URL + "?token=" + encodeURIComponent(VIEW_TOKEN || "")) +
     '" target="_blank" rel="noopener">コンディションを記録する →</a>';
   h += campMsgHtml() + '</div>';
@@ -4151,12 +4229,28 @@ function campTodayHtml(data) {
   return h;
 }
 window.campEditTask = function (on) { campUi.editTask = !!on; campUi.msg = ""; campRender(); };
-window.campOpenPost = function (on) { campUi.openPost = !!on; campUi.msg = ""; campRender(); };
+window.campOpenPost = function (on) { campUi.openPost = !!on; campUi.more = false; campUi.msg = ""; campRender(); };
+window.campOpenCool = function (on) { campUi.openCool = !!on; campUi.msg = ""; campRender(); };
+window.campSaveCool = function () {
+  const data = campCache[current].data;
+  const day = campDay(data, data.today) || {};
+  const fields = {};
+  CAMP_COOL_FIELDS.forEach(function (f) { fields[f[0]] = campRead("camp_" + f[0], day[f[0]]); });
+  if (!CAMP_COOL_FIELDS.some(function (f) { return fields[f[0]].trim(); })) {
+    campUi.msg = "どちらか1つは書いてから保存してください。"; campUi.msgErr = true;
+    campRender();
+    return;
+  }
+  const changed = campChanged(fields, day);
+  if (!Object.keys(changed).length) { campUi.openCool = false; campUi.msg = ""; campRender(); return; }
+  campPost({ action: "saveDay", date: data.today, fields: changed }, current,
+    CAMP_COOL_FIELDS.map(function (f) { return "camp_" + f[0]; }), function () { campUi.openCool = false; });
+};
 window.campSaveTask = function (mode) {
   const data = campCache[current].data;
   const day = campDay(data, data.today) || {};
   const prev = campDay(data, campShift(data.today, -1)) || {};
-  const task = campRead("camp_task", day.task || prev.tomorrow || (data.today < CAMP_START ? "" : campFirstDay(data)) || "").trim();
+  const task = campRead("camp_task", day.task || prev.tomorrow || prev.coolNext || (data.today < CAMP_START ? "" : campFirstDay(data)) || "").trim();
   if (mode === "self" && !task) {
     campUi.msg = "課題を書いてから保存してください。思いつかないときは「コーチに決めてもらう」を押します。"; campUi.msgErr = true;
     campRender();
@@ -4197,15 +4291,17 @@ function campCoachHtml(data, athleteKey) {
   h += '<div class="camp-sec"><div class="camp-h">今日の課題・目標</div>';
   if (day.taskMode === "coach" && !day.coachTask) h += '<span class="camp-badge ask">コーチに決めてほしい</span>';
   h += campTile("選手が決めた課題", day.task) + campTile("コーチからの課題", day.coachTask, "coach");
-  if (!day.task) h += campTile("選手が決めた課題（前日の夜に書いた分）", prev.tomorrow);
-  const first = (!day.task && !prev.tomorrow) ? campFirstDay(data) : "";
+  if (!day.task) h += campTile("選手が決めた課題（前日に書いた分）", prev.tomorrow || prev.coolNext);
+  const first = (!day.task && !prev.tomorrow && !prev.coolNext) ? campFirstDay(data) : "";
   h += campTile(today < CAMP_START ? "合宿の最初の日の課題（最初の目標設定で書いた分）" : "選手が決めた課題（最初の目標設定で書いた分）", first);
-  if (!day.task && !day.coachTask && !prev.tomorrow && !first) h += '<div class="mandala-empty">今日の課題は、まだ書かれていません。</div>';
+  if (!day.task && !day.coachTask && !prev.tomorrow && !prev.coolNext && !first) h += '<div class="mandala-empty">今日の課題は、まだ書かれていません。</div>';
   h += '</div>';
   h += '<div class="camp-sec"><div class="camp-h">練習後の記入</div>';
-  if (CAMP_POST_FIELDS.some(function (f) { return day[f[0]]; })) {
-    h += campTile("練習内容", day.content) + campTile("振り返り", day.review) +
-      campTile("コーチに聞きたいこと", day.question, "coach") + campTile("明日の目標・意識すること", day.tomorrow);
+  if (campHasNote(day)) {
+    h += campTile("今日どうだった", day.review) + campTile("明日なにやる", day.tomorrow) +
+      campTile("練習内容", day.content) + campTile("コーチに聞きたいこと", day.question, "coach") +
+      campTile("クールの振り返り：できるようになったこと・つかめたこと", day.coolGood) + campTile("クールの振り返り：次のクールでやること", day.coolNext) +
+      '<div class="camp-seen">' + campGoodBtn(athleteKey, day) + '</div>';
   } else {
     h += '<div class="mandala-empty">まだ書かれていません。</div>';
   }
@@ -4245,14 +4341,24 @@ function makeCampListCard() {
     if (r.consult) b += '<span class="camp-badge ask">目標を相談したい</span>';
     if (d.taskMode === "coach" && !d.coachTask && !d.task) b += '<span class="camp-badge ask">課題を決めてほしい</span>';
     if (d.question && !d.coachReply) b += '<span class="camp-badge q">質問あり</span>';
-    if (d.content || d.review) b += '<span class="camp-badge ok">練習後の記入あり</span>';
+    const nt = r.note || null;
+    if (nt && !nt.coachSeen) b += '<span class="camp-badge ok">ノートあり</span>';
     const task = d.coachTask || d.task || "";
     const line = task ? "課題：" + task
       : r.prevTomorrow ? "課題（前日の夜に書いた分）：" + r.prevTomorrow
       : r.firstDay ? (c.data.today < CAMP_START ? "最初の日の課題：" : "課題（最初の目標設定で書いた分）：") + r.firstDay
       : "今日の課題はまだ";
-    return '<button class="camp-list-row' + (r.name === current ? " cur" : "") + '" onclick="campPick(' + i + ')">' +
-      '<span class="n">' + escHtml(r.name) + '</span>' + b + '<div class="t">' + escHtml(line) + '</div></button>';
+    // いちばん新しいノート（きょう、なければきのう）を、一覧のまま読めるように出す。読んだら👍を押すだけ
+    let note = "";
+    if (nt) {
+      const parts = [["どうだった", nt.review], ["明日", nt.tomorrow], ["クールでつかめたこと", nt.coolGood], ["次のクール", nt.coolNext], ["聞きたいこと", nt.question]]
+        .filter(function (x) { return x[1]; })
+        .map(function (x) { return '<b>' + x[0] + '</b>　' + escHtml(x[1]); });
+      if (!parts.length && nt.content) parts.push('<b>練習内容</b>　' + escHtml(nt.content));
+      note = '<div class="camp-list-note"><div class="x">' + (nt.date !== c.data.today ? '<b>' + escHtml(campDateLabel(nt.date)) + '</b><br>' : "") + parts.join("<br>") + '</div>' + campGoodBtn(r.name, nt) + '</div>';
+    }
+    return '<div class="camp-list-item"><button class="camp-list-row' + (r.name === current ? " cur" : "") + '" onclick="campPick(' + i + ')">' +
+      '<span class="n">' + escHtml(r.name) + '</span>' + b + '<div class="t">' + escHtml(line) + '</div></button>' + note + '</div>';
   }).join("");
   return makeCard("今日の課題（全選手）" + escHtml(campDateLabel(c.data.today)), "gold",
     html + '<div class="mandala-empty" style="padding-top:8px;">名前を押すと、その選手のカルテに切り替わります。</div>');
@@ -4279,6 +4385,7 @@ function makeCampCard(athleteKey) {
     const has = function (id) { return !!campDraft[id]; };
     campUi.editTask = has("camp_task");
     campUi.openPost = CAMP_POST_FIELDS.some(function (f) { return has("camp_" + f[0]); });
+    campUi.openCool = CAMP_COOL_FIELDS.some(function (f) { return has("camp_" + f[0]); });
   }
   loadCamp(athleteKey);
   const c = campCache[athleteKey];
