@@ -509,6 +509,7 @@
       <div class="card" id="injuryCard">
         <h2>ケガ・違和感 <span class="tag">男女共通・都度記録</span></h2>
 
+        <div class="severity-empty" style="margin-top:0;">ケガ・違和感がない日は、ここは何もしなくてOKです。あるときだけ、部位を選んで保存してください。</div>
         <div class="field-label">部位</div>
         <div class="body-parts" id="injuryBodyParts">
           <span class="chip" onclick="toggleBodyPart(this)">頭頸部</span>
@@ -527,14 +528,14 @@
           <span class="chip" onclick="toggleBodyPart(this)">鼠径部</span>
           <span class="chip" onclick="toggleBodyPart(this)">大腿前</span>
           <span class="chip" onclick="toggleBodyPart(this)">大腿後</span>
-          <span class="chip sel" onclick="toggleBodyPart(this)">膝</span>
+          <span class="chip" onclick="toggleBodyPart(this)">膝</span>
           <span class="chip" onclick="toggleBodyPart(this)">下腿前</span>
           <span class="chip" onclick="toggleBodyPart(this)">ふくらはぎ</span>
           <span class="chip" onclick="toggleBodyPart(this)">足首</span>
           <span class="chip" onclick="toggleBodyPart(this)">足部</span>
           <span class="chip" id="injuryPartOtherBtn" onclick="openInjuryPartOtherInput()">その他</span>
         </div>
-        <div class="selected-part-label">選択中の部位：<b id="selectedPartLabel">膝</b></div>
+        <div class="selected-part-label">選択中の部位：<b id="selectedPartLabel">未選択</b></div>
         <div class="sleep-time-panel" id="injuryPartOtherPanel" hidden>
           <div class="field-label" style="margin-top:0;">部位を入力してください</div>
           <div class="sleep-time-row">
@@ -984,6 +985,10 @@ function updateSelectedPartLabel(){
   const sel = [...document.querySelectorAll('#injuryBodyParts .chip.sel')].map(c => c.textContent.trim());
   document.getElementById('selectedPartLabel').textContent = sel.length ? sel.join('、') : '未選択';
   renderInjurySeverityList();
+  // 2026-12-19：部位を1つも選んでいないときは保存ボタンを押せないようにする
+  // （ケガがない選手が、部位なしの「ケガあり」記録を作ってしまうのを防ぐ）
+  const saveBtn = document.getElementById('saveInjuryBtn');
+  if(saveBtn){ saveBtn.disabled = !sel.length; saveBtn.style.opacity = sel.length ? '' : '0.45'; }
 }
 
 // --- ケガ・違和感: 部位ごとの痛みの強さ入力欄を、現在選択中の部位に合わせて再構築する。
@@ -1000,7 +1005,7 @@ function renderInjurySeverityList(){
     [row.dataset.part, row.querySelector('input[type=range]').value]));
 
   if(!selectedParts.length){
-    list.innerHTML = '<div class="severity-empty">部位を選択すると、部位ごとに痛みの強さを入力できます</div>';
+    list.innerHTML = '<div class="severity-empty">部位を選ぶと、痛みの強さを入れて保存できます</div>';
     return;
   }
 
@@ -1153,7 +1158,7 @@ async function confirmPeriodStart(){
 
 // --- ケガ・違和感の記録（都度追加）。部位ごとに痛みの強さが異なるため、選択中の部位1つにつき
 //     1件のレコードとしてバックエンドに保存する（発生状況・メモは全部位で共通）。
-//     部位が1つも選択されていない場合は、従来どおり「（部位未選択）」として1件のみ保存する ---
+//     部位が1つも選択されていない場合は保存しない（2026-12-19 変更） ---
 let injuries = [];
 async function saveInjury(){
   const severityRows = [...document.querySelectorAll('#injurySeverityList .severity-row')];
@@ -1164,9 +1169,12 @@ async function saveInjury(){
   const btn = document.getElementById('saveInjuryBtn');
 
   // 部位ごとの (part, severity) の組み立て。未選択時は従来どおり単一のプレースホルダー1件とする
-  const entries = severityRows.length
-    ? severityRows.map(row => ({ part: row.dataset.part, sev: row.querySelector('input[type=range]').value }))
-    : [{ part: '（部位未選択）', sev: '3' }];
+  // 2026-12-19：部位未選択では保存しない（以前は「（部位未選択）」で1件保存していた）
+  if(!severityRows.length){
+    toast('部位を選んでから保存してください');
+    return;
+  }
+  const entries = severityRows.map(row => ({ part: row.dataset.part, sev: row.querySelector('input[type=range]').value }));
 
   const saved = [];
   let failed = false;
