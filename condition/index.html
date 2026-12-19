@@ -962,7 +962,12 @@ function maybeSaveLiveRecord(){
     try{
       await apiPost('saveRecord', {
         date: todayStrLocal(),
-        overall: t.overall, sleep: t.sleepLabel, fatigue: t.fatigue, mood: t.mood,
+        // 2026-12-19：選んでいない項目は「普通(3)」ではなく空で保存する
+        // （1つだけタップした選手の、ほかの項目まで「普通」と記録されてしまうのを防ぐ）
+        overall: document.querySelector('#overallMoodRow .mood-btn.sel') ? t.overall : '',
+        sleep: t.sleepLabel,
+        fatigue: document.querySelector('#fatigueRow .chip.sel') ? t.fatigue : '',
+        mood: document.querySelector('#moodRow .chip.sel') ? t.mood : '',
         appetite: t.appetiteLabel, muscleParts, memo: t.memo,
       });
     }catch(e){
