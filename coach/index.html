@@ -3534,6 +3534,16 @@ function makeConditionAthleteCard() {
   return makeCard("コンディション", "green", html);
 }
 
+// 2026/12/19：コーチ用カードに、ケガ・違和感の中身を出す（城さんの決定。日付・部位・痛みの強さだけ。自由メモと状況は出さない）
+//   コンディションAPIの getCoachView が返す latestInjury（直近7日でいちばん新しい1件）を使う。
+function condInjuryHtml(r) {
+  const li = r && r.hasInjury ? r.latestInjury : null;
+  if (!li || !li.part) return "";
+  const sev = (li.severity === null || li.severity === undefined || li.severity === "") ? "" : "　痛み " + escHtml(String(li.severity)) + " / 5";
+  return `<div class="cond-kv" style="grid-template-columns:1fr;margin-top:8px;"><div class="b"><div class="k">ケガ・違和感（いちばん新しい記録）</div>` +
+    `<div class="v">${li.date ? escHtml(condMD(li.date)) + "　" : ""}${escHtml(String(li.part))}${sev}</div></div></div>`;
+}
+
 // ---- コーチ用 -----------------------------------------------
 function makeConditionCoachCard() {
   const token = VIEW_TOKEN;
@@ -3580,8 +3590,9 @@ function makeConditionCoachCard() {
        <div class="b"><div class="k">ケガ・違和感</div><div class="v">${r.hasInjury ? "記録あり" : "記録なし"}</div></div>
        <div class="b"><div class="k">記録の状況</div><div class="v">${escHtml(String(r.recentRecordCount || 0))}<small> 日 / 7日</small></div></div>
      </div>
+     ${condInjuryHtml(r)}
      <div class="mandala-summary"><span>最終記録：${escHtml(condFreshText(r.daysSinceLastRecord))}${r.lastRecordDate ? "（" + escHtml(condMD(r.lastRecordDate)) + "）" : ""}</span></div>
-     <div class="mandala-empty" style="padding-top:2px;">色は体調の判定ではなく、<b>今日どの選手から声をかけるか</b>の目安です。ここに出るのはこの4項目だけで、睡眠・気分・自由メモ・部位などの詳細と、月経に関する情報は含まれません。</div>
+     <div class="mandala-empty" style="padding-top:2px;">色は体調の判定ではなく、<b>今日どの選手から声をかけるか</b>の目安です。ケガ・違和感は、直近7日でいちばん新しい1件の日付・部位・痛みの強さだけを出しています。睡眠・気分・自由メモと、月経に関する情報は含まれません。</div>
      <a class="cond-cta secondary" href="${appUrl}" target="_blank" rel="noopener">コンディション管理（コーチ画面）を開く →</a>`;
   return makeCard("コンディション", "green", html);
 }
