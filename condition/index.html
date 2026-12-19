@@ -1826,9 +1826,34 @@ function applyLiveCoachMode(data){
   //   ・ケガ・違和感は、いちばん新しい1件の日付・部位・痛みの強さを出す（自由メモは出さない）
   //   ・直近7日に記録がある選手を上に、ない選手は下に小さくまとめる
   const esc = v => escapeHtml(v === null || v === undefined ? '' : v);
-  const fatigueWord = v => (v >= 4 ? '高め' : (v >= 2.5 ? '普通' : '低め'));
   const mdLabel = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? (Number(m[2]) + '/' + Number(m[3])) : ''; };
   const daysOf = a => (a.daysSinceLastRecord === null || a.daysSinceLastRecord === undefined) ? null : a.daysSinceLastRecord;
+  // 2026-12-19：その日の中身（調子・睡眠・疲労感・気分・食欲・張りの部位）。保存側が latestRecord / recentDays を
+  // 返すときだけ出す（返さない古い保存側でも画面は壊れない）。自由メモは受け取らない・出さない。
+  const OVERALL = {5:['😀','絶好調'],4:['🙂','良い'],3:['😐','普通'],2:['😞','少し疲れた'],1:['😫','とても疲れた']};
+  const lvl3 = v => { const n = Number(v); if(!n) return '—'; return n >= 4 ? '高い' : (n >= 2.5 ? '普通' : '低い'); };
+  const moodWord = v => { const n = Number(v); if(!n) return '—'; return n >= 4 ? '良い' : (n >= 2.5 ? '普通' : '低い'); };
+  const txt = v => (v === null || v === undefined || v === '' || v === '未記録') ? '—' : esc(v);
+  const detailHtml = a => {
+    const r = a.latestRecord;
+    if(!r) return '';
+    const ov = OVERALL[Number(r.overall)];
+    const cell = (k, v) => `<div style="flex:1 1 30%; min-width:92px; background:var(--page); border-radius:12px; padding:8px 10px;"><div class="l" style="font-size:10.5px; color:var(--text-muted); font-weight:600;">${k}</div><div style="font-size:14px; font-weight:700; margin-top:2px;">${v}</div></div>`;
+    const days = (a.recentDays || []).slice(0, 7).reverse();
+    const strip = days.length > 1 ? `<div style="display:flex; gap:6px; margin-top:8px;">${days.map(d => {
+        const o = OVERALL[Number(d.overall)];
+        return `<div style="flex:1; text-align:center; background:var(--page); border-radius:10px; padding:6px 2px;"><div style="font-size:10px; color:var(--text-muted); font-weight:600;">${mdLabel(d.date)}</div><div style="font-size:16px; line-height:1.3;">${o ? o[0] : '・'}</div><div style="font-size:10px; font-weight:700;">${lvl3(d.fatigue)}</div></div>`;
+      }).join('')}</div><div style="font-size:10px; color:var(--text-muted); margin-top:3px;">記録した日の調子（顔）と疲労感</div>` : '';
+    return `<div class="field-label" style="margin-top:12px;">いちばん新しい記録（${mdLabel(r.date)}）</div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          ${cell('今日の調子', ov ? ov[0] + ' ' + ov[1] : '—')}
+          ${cell('睡眠', txt(r.sleep))}
+          ${cell('疲労感', lvl3(r.fatigue))}
+          ${cell('気分', moodWord(r.mood))}
+          ${cell('食欲', txt(r.appetite))}
+          ${cell('筋肉痛・張り', r.muscleParts ? esc(r.muscleParts) : 'なし')}
+        </div>${strip}`;
+  };
   const lastLabel = days => days === null ? 'まだ記録がありません' : (days <= 0 ? '今日' : (days === 1 ? '昨日' : `${days}日前`));
 
   const all = (data.athletes || []).slice();
@@ -1868,13 +1893,14 @@ function applyLiveCoachMode(data){
         </div>
         ${freshnessBadge}
         <div class="stat-row">
-          <div class="stat-tile"><div class="v">${lf === null ? '—' : esc(lf) + '<small style="font-size:12px;font-weight:600;"> / 5</small>'}</div><div class="l">疲労感（最新）${lf === null ? '' : '・' + fatigueWord(lf)}</div></div>
+          <div class="stat-tile"><div class="v">${lf === null ? '—' : lvl3(lf)}</div><div class="l">疲労感（最新）</div></div>
           <div class="stat-tile"><div class="v">${af === null ? '—' : esc(af) + '<small style="font-size:12px;font-weight:600;"> / 5</small>'}</div><div class="l">疲労感（7日平均）</div></div>
         </div>
         <div class="stat-tile" style="margin-top:10px; text-align:left; padding:10px 14px;">
           <div class="l" style="margin-top:0;">ケガ・違和感（いちばん新しい記録）</div>
           <div class="v" style="font-size:15px; margin-top:3px;">${injuryText}</div>
         </div>
+        ${detailHtml(a)}
         ${suggestion}
       </div>`;
   }).join('');
@@ -1889,7 +1915,7 @@ function applyLiveCoachMode(data){
       </div>` : '';
 
   const listHtml = (recentHtml + noneHtml) || '<div class="empty-state"><div class="ic">📋</div>在籍中の選手データがまだありません。</div>';
-  const legendHtml = all.length ? `<div class="notice" style="margin-bottom:10px;">疲労感は 1（低い）〜 5（高い）です。「確認」は、疲労感が4以上か、ケガ・違和感の記録がある選手に付きます。体調の判定ではなく、声をかける目安です。</div>` : '';
+  const legendHtml = all.length ? `<div class="notice" style="margin-bottom:10px;">疲労感の7日平均は、低い＝2・普通＝3・高い＝5 で計算した数字です。「確認」は、疲労感が高いか、ケガ・違和感の記録がある選手に付きます。体調の判定ではなく、声をかける目安です。</div>` : '';
 
   document.getElementById('screen-coach').innerHTML = `<h3 class="section-title">選手一覧</h3>${legendHtml}${listHtml}
     <div class="notice" style="margin-top:4px;">
