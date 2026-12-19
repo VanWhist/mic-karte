@@ -683,6 +683,27 @@
   .camp-steps span.done { color: var(--blue-450); }
   .camp-chip { display: inline-block; margin-top: 6px; background: var(--page); color: var(--text-secondary); border: 1px solid var(--border);
     border-radius: 999px; padding: 6px 12px; font-size: 12px; font-family: inherit; cursor: pointer; }
+  /* Deacon（2026/12/19追加：コーチ用一覧のDeaconタブ） */
+  .dc-lang { display: flex; gap: 6px; margin: 0 0 10px; }
+  .dc-lang button { flex: 1; appearance: none; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+    border-radius: 999px; padding: 7px 10px; font-size: 12.5px; font-weight: 700; font-family: inherit; cursor: pointer; }
+  .dc-lang button.on { background: var(--blue-450); border-color: var(--blue-450); color: #fff; }
+  .dc-note { font-size: 12px; color: var(--text-muted); line-height: 1.6; margin: 0 2px 10px; }
+  .dc-intro { font-size: 12px; color: var(--text-secondary); line-height: 1.6; background: var(--page); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; }
+  .dc-foot { font-size: 11.5px; color: var(--text-muted); line-height: 1.6; padding-top: 8px; border-top: 1px solid var(--gridline); }
+  .dc-pill { display: inline-block; background: var(--accent-soft); color: var(--blue-550); border-radius: 999px; padding: 3px 10px; margin: 2px 4px 2px 0; font-size: 12.5px; }
+  .dc-pill.coach { background: var(--green-soft); color: #1b7a43; }
+  .dc-todo { color: var(--text-muted); font-style: italic; }
+  .dc-rate { display: grid; grid-template-columns: 1fr 90px 18px; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--gridline); font-size: 13px; }
+  .dc-rate .bar { height: 6px; background: var(--gridline); border-radius: 3px; overflow: hidden; }
+  .dc-rate .bar span { display: block; height: 100%; background: var(--blue-450); }
+  .dc-rate .n { text-align: right; font-weight: 700; color: var(--blue-550); }
+  .dc-tag { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; color: var(--gold-text); background: var(--gold-soft); border-radius: 4px; padding: 1px 5px; }
+  .dc-said { font-size: 12.5px; color: var(--text-secondary); line-height: 1.55; padding: 0 0 6px; white-space: pre-wrap; }
+  .dc-log { padding: 8px 0; border-top: 1px solid var(--gridline); }
+  .dc-log:first-child { border-top: none; padding-top: 0; }
+  .dc-log .h { font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
+  .dc-chg { display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; color: #1b7a43; background: var(--green-soft); border-radius: 4px; padding: 1px 5px; }
 </style>
 </head>
 <body>
@@ -748,6 +769,12 @@ const CONDITION_API_URL = "https://script.google.com/macros/s/AKfycbz3zl7u2qkUsw
 const CONDITION_APP_URL = "https://vanwhist.github.io/mic-karte/condition/";
 // 合宿ノートAPI（2026/12/17追加。最初の目標設定・毎日の「今日」カード）。空文字にするとカードを出さない（ロールバック手段）。
 const CAMP_API_URL = "https://script.google.com/macros/s/AKfycbzDwjItmZsHgN6xoSinMJ0F9lUlXQCECmkFTNmlageHwMIgcawrJpPsNmk5RAE0SoRr/exec";
+// Deacon（米国登録の選手。MIC名簿には入っていない）のカルテを、コーチ用一覧にタブとして足す（2026/12/19 城さん決定：案A）。
+//   読み取り専用。Deacon 本人・Tim が使うページ（k26-log）とシート「Deaconカルテ（データ）」はそのまま。
+//   コーチ用トークンを「Deaconカルテ コーチ閲覧API」に渡し、APIが名簿リゾルバでコーチかを確かめてから返す。
+//   空文字にすると Deacon のタブは出ない（ロールバック手段）。選手専用モードでは出さない。
+const DEACON_API_URL = "https://script.google.com/macros/s/AKfycbwPVbNPZmCV8OPmw-I3eYc60xVFFQmuGbUh5z9_A05FIEz9JvvXrYXZUCaeICwfoIg2/exec";
+const DEACON_TAB = "Deacon";
 // 濵田匠真専用のウエイトトレーニングログアプリ(まだ全選手共通化されておらず、名簿リゾルバの
 // 管理対象外の一時的な例外。matchNameで引く。他の選手にトレーニングログアプリができたら
 // ここに追記する)。
@@ -1260,6 +1287,7 @@ function render() {
 function renderCards() {
   renderSelector();
   const a = ATHLETES[current];
+  if (a && a.external === "deacon") { renderDeaconCards(); return; }
   const seasonState = getSeasonState(a, current);
   const seasonUpdated = seasonState && seasonState.status === "loaded" ? seasonState.data.updated : null;
   const updatedText = seasonUpdated ? "中長期目標 更新日: " + seasonUpdated
@@ -3326,6 +3354,84 @@ function makeTaikaiCard(athleteKey) {
   return card;
 }
 
+// ============================================================
+// Deacon のカルテ（2026/12/19追加。コーチ用のときだけ、タブ「Deacon」で開く）
+// ------------------------------------------------------------
+// 中身は Deacon 本人がフォームで答えたもの（英語が原文、日本語は訳）と、コーチが書いた方針・記録。
+// コーチはここでは読むだけ。直すときはシート「Deaconカルテ（データ）」のセルを直す。
+// 文はすべて escHtml を通して出す。
+// ============================================================
+var deaconCache = null;   // { status: 'loading'|'loaded'|'error', data }
+var deaconLang = "ja";
+function loadDeacon() {
+  if (deaconCache || !DEACON_API_URL || !VIEW_TOKEN) return;
+  deaconCache = { status: "loading" };
+  fetch(DEACON_API_URL + "?token=" + encodeURIComponent(VIEW_TOKEN))
+    .then(function (r) { return r.json(); })
+    .then(function (d) { deaconCache = (d && d.ok) ? { status: "loaded", data: d } : { status: "error" }; render(); })
+    .catch(function () { deaconCache = { status: "error" }; render(); });
+}
+window.deaconRetry = function () { deaconCache = null; render(); };
+window.deaconSetLang = function (l) { deaconLang = (l === "en") ? "en" : "ja"; render(); };
+function dcT(o) { return o ? (o[deaconLang] || o.ja || o.en || "") : ""; }
+function dcSplit(s) { return String(s || "").split(deaconLang === "en" ? /\s*\/\s*/ : /\s*／\s*/).filter(Boolean); }
+function dcItem(x, coach) {
+  let v;
+  if (x.type === "pills") v = dcSplit(dcT(x.a)).map(function (p) { return '<span class="dc-pill' + (coach ? " coach" : "") + '">' + escHtml(p) + '</span>'; }).join("");
+  else if (x.type === "todo") v = '<span class="dc-todo">' + escHtml(dcT(x.a)) + '</span>';
+  else v = escHtml(dcT(x.a));
+  return '<div class="field">' + (dcT(x.q) ? '<div class="k">' + escHtml(dcT(x.q)) + '</div>' : "") + '<div class="v">' + v + '</div></div>';
+}
+function dcRate(r) {
+  const v = (typeof r.value === "number" && isFinite(r.value)) ? Math.max(0, Math.min(5, r.value)) : 0;
+  let h = '<div class="dc-rate"><span>' + escHtml(dcT(r.label)) + (r.mark ? '<span class="dc-tag">' + escHtml(r.mark) + '</span>' : "") + '</span>' +
+    '<span class="bar"><span style="width:' + (v / 5 * 100) + '%"></span></span><span class="n">' + escHtml(r.value == null ? "–" : r.value) + '</span></div>';
+  if (dcT(r.said)) h += '<div class="dc-said">' + escHtml(dcT(r.said)) + '</div>';
+  return h;
+}
+function dcUpdatesCard(u) {
+  const en = deaconLang === "en";
+  const html = (u && u.length) ? u.map(function (e) {
+    return '<div class="dc-log"><div class="h">' + escHtml(e.date) + ' ・ ' + escHtml(e.coach) + (e.changed ? '<span class="dc-chg">' + (en ? "direction changed" : "方針変更") + '</span>' : "") + '</div>' +
+      '<div class="v" style="font-size:13.5px;line-height:1.55;white-space:pre-wrap;">' + escHtml(dcT(e.body)) + '</div></div>';
+  }).join("") : '<div class="mandala-empty">' + (en ? "No entries yet." : "まだ記録がありません。") + '</div>';
+  return makeCard(en ? "Coach updates" : "コーチ記録", "green", html);
+}
+function renderDeaconCards() {
+  const en = deaconLang === "en";
+  document.getElementById("updatedRow").textContent = en ? "Deacon — read only (US-registered athlete)" : "Deacon（米国登録）のカルテ　見るだけ";
+  const body = document.getElementById("appBody");
+  body.innerHTML = "";
+  const top = document.createElement("div");
+  top.innerHTML = '<div class="dc-lang"><button class="' + (en ? "" : "on") + '" onclick="deaconSetLang(\'ja\')">日本語</button>' +
+    '<button class="' + (en ? "on" : "") + '" onclick="deaconSetLang(\'en\')">English</button></div>' +
+    '<div class="dc-note">' + (en
+      ? "Green cards are written by the coaches. Everything else is what Deacon submitted himself (English is the original). To change anything, edit the sheet."
+      : "緑のカードはコーチが記入したもの、それ以外は Deacon 本人の回答です（英語が原文、日本語は訳）。直すときはシートのセルを直します。") + '</div>';
+  body.appendChild(top);
+  loadDeacon();
+  const c = deaconCache;
+  if (!c || c.status === "loading") { body.appendChild(makeCard("Deacon", "blue", '<div class="mandala-empty">' + (en ? "Loading…" : "読み込み中…") + '</div>')); return; }
+  if (c.status === "error") {
+    body.appendChild(makeCard("Deacon", "blue", '<div class="mandala-empty">' + (en ? "Could not load." : "取得できませんでした。") + '</div>' +
+      '<div class="mandala-summary"><a class="mandala-link" href="javascript:void(0)" onclick="deaconRetry()">' + (en ? "Try again →" : "再読み込み →") + '</a></div>'));
+    return;
+  }
+  let updatesShown = false;
+  (c.data.cards || []).forEach(function (card) {
+    const coach = card.kind === "coach";
+    let h = "";
+    if (dcT(card.intro)) h += '<div class="dc-intro">' + escHtml(dcT(card.intro)) + '</div>';
+    (card.rates || []).forEach(function (r) { h += dcRate(r); });
+    (card.items || []).forEach(function (x) { h += dcItem(x, coach); });
+    if (dcT(card.foot)) h += '<div class="dc-foot">' + escHtml(dcT(card.foot)) + '</div>';
+    const who = coach ? (en ? "Coaches" : "コーチ記入") : (en ? "Deacon" : "本人回答");
+    body.appendChild(makeCard(escHtml(dcT(card.title)) + '<span style="font-weight:400;color:var(--text-muted);margin-left:6px;font-size:11px;">' + escHtml(who) + '</span>', coach ? "green" : "blue", h));
+    if (coach && !updatesShown) { body.appendChild(dcUpdatesCard(c.data.updates)); updatesShown = true; }
+  });
+  if (!updatesShown) body.appendChild(dcUpdatesCard(c.data.updates));
+}
+
 function makeCard(title, tone, innerHTML) {
   const card = document.createElement("div");
   card.className = "card";
@@ -3653,6 +3759,7 @@ async function initApp() {
       }
       const built = {};
       data.athletes.forEach(p => { built[p.name] = buildAthleteEntry(p, true); });
+      if (DEACON_API_URL && !built[DEACON_TAB]) built[DEACON_TAB] = { external: "deacon" };
       ATHLETES = built;
       if (!ATHLETES[current]) current = Object.keys(ATHLETES)[0];
     }
