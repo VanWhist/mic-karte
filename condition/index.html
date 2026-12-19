@@ -1820,55 +1820,78 @@ function applyLiveCoachMode(data){
   const adviceBanner = document.getElementById('adviceBanner'); if(adviceBanner) adviceBanner.style.display = 'none';
   document.querySelector('nav.tabbar button[data-tab="record"]').style.display = 'none';
 
-  const athletes = data.athletes || [];
-  const listHtml = athletes.map(a => {
-    const status = a.hasInjury || (a.avgFatigue !== null && a.avgFatigue >= 4) ? 'warning' : 'good';
-    const statusLabel = status === 'warning' ? '注意' : '良好';
-    const fatigueLabel = a.avgFatigue === null ? '記録なし' : (a.avgFatigue >= 4 ? 'やや高い' : (a.avgFatigue >= 2.5 ? '普通' : '低い'));
+  // 2026-12-19：コーチが一覧で状態を把握できるように作り直し。
+  //   ・記録がない選手に「良好」を出さない（灰色の「記録なし」）
+  //   ・疲労感は「最新」と「7日平均」を数字で出す
+  //   ・ケガ・違和感は、いちばん新しい1件の日付・部位・痛みの強さを出す（自由メモは出さない）
+  //   ・直近7日に記録がある選手を上に、ない選手は下に小さくまとめる
+  const esc = v => escapeHtml(v === null || v === undefined ? '' : v);
+  const fatigueWord = v => (v >= 4 ? '高め' : (v >= 2.5 ? '普通' : '低め'));
+  const mdLabel = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? (Number(m[2]) + '/' + Number(m[3])) : ''; };
+  const daysOf = a => (a.daysSinceLastRecord === null || a.daysSinceLastRecord === undefined) ? null : a.daysSinceLastRecord;
+  const lastLabel = days => days === null ? 'まだ記録がありません' : (days <= 0 ? '今日' : (days === 1 ? '昨日' : `${days}日前`));
+
+  const all = (data.athletes || []).slice();
+  const recent = all.filter(a => (a.recentRecordCount || 0) > 0)
+    .sort((x, y) => (daysOf(x) === null ? 99 : daysOf(x)) - (daysOf(y) === null ? 99 : daysOf(y)));
+  const none = all.filter(a => !((a.recentRecordCount || 0) > 0));
+
+  const recentHtml = recent.map(a => {
+    const lf = (a.latestFatigue === null || a.latestFatigue === undefined) ? null : Number(a.latestFatigue);
+    const af = (a.avgFatigue === null || a.avgFatigue === undefined) ? null : Number(a.avgFatigue);
+    const warn = a.hasInjury || (lf !== null && lf >= 4) || (af !== null && af >= 4);
+    const days = daysOf(a);
     const suggestion = a.periodSuggestion
       ? `<div class="suggestion"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:16px;height:16px;"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.5.4.9 1 1 1.6l.2.5h4.6l.2-.5c.1-.6.5-1.2 1-1.6A6 6 0 0 0 12 3Z"/></svg></div><div>${a.periodSuggestion}</div></div>`
       : '';
-
-    // 最終記録日: 「良好/注意」という体調の評価とは別軸の情報として、記録がどれだけ新しいかを伝える。
-    // 記録が途絶えていても体調が悪いとは限らないため、赤(critical)は使わず、
-    // 3日/7日/14日の3段階で徐々に強い(だが穏やかな)言い回しへ切り替える。
-    const days = (a.daysSinceLastRecord === null || a.daysSinceLastRecord === undefined) ? null : a.daysSinceLastRecord;
-    let lastRecordLabel;
-    if(days === null) lastRecordLabel = 'まだ記録がありません';
-    else if(days <= 0) lastRecordLabel = '今日';
-    else if(days === 1) lastRecordLabel = '昨日';
-    else lastRecordLabel = `${days}日前`;
-
     let freshnessBadge = '';
-    if(days === null || days >= 14){
-      freshnessBadge = `<span class="record-badge gone"><span class="dot"></span>最新データがありません</span>`;
-    } else if(days >= 7){
-      freshnessBadge = `<span class="record-badge stale"><span class="dot"></span>最近の記録がありません</span>`;
-    } else if(days >= 3){
+    if(days !== null && days >= 3){
       freshnessBadge = `<span class="record-badge mild"><span class="dot"></span>記録が途切れています</span>`;
     }
-
+    const li = a.hasInjury ? a.latestInjury : null;
+    let injuryText = 'なし';
+    if(a.hasInjury){
+      const part = li && li.part ? esc(li.part) : '記録あり';
+      const sev = (li && li.severity !== null && li.severity !== undefined && li.severity !== '') ? `　痛み ${esc(li.severity)} / 5` : '';
+      const dt = li && li.date ? mdLabel(li.date) + '　' : '';
+      injuryText = dt + part + sev;
+    }
     return `
       <div class="card athlete-card">
         <div class="athlete-top">
-          <div class="avatar">${(a.name || '')[0] || '?'}</div>
+          <div class="avatar">${esc((a.name || '')[0] || '?')}</div>
           <div class="info">
-            <div class="nm">${a.name}</div>
-            <div class="meta">過去7日: 疲労感 ${fatigueLabel} / ${a.hasInjury ? 'ケガ・違和感の記録あり' : 'ケガ記録なし'}</div>
-            <div class="last-record-line">最終記録: ${lastRecordLabel}</div>
+            <div class="nm">${esc(a.name)}</div>
+            <div class="last-record-line">最終記録: ${lastLabel(days)}　／　7日のうち ${esc(a.recentRecordCount)} 日</div>
           </div>
-          <span class="status-pill ${status}"><span class="dot"></span>${statusLabel}</span>
+          <span class="status-pill ${warn ? 'warning' : 'good'}"><span class="dot"></span>${warn ? '確認' : '記録あり'}</span>
         </div>
         ${freshnessBadge}
         <div class="stat-row">
-          <div class="stat-tile"><div class="v">${a.recentRecordCount}/7</div><div class="l">過去7日の記録日数</div></div>
-          <div class="stat-tile"><div class="v">${a.hasInjury ? 'あり' : 'なし'}</div><div class="l">ケガ・違和感</div></div>
+          <div class="stat-tile"><div class="v">${lf === null ? '—' : esc(lf) + '<small style="font-size:12px;font-weight:600;"> / 5</small>'}</div><div class="l">疲労感（最新）${lf === null ? '' : '・' + fatigueWord(lf)}</div></div>
+          <div class="stat-tile"><div class="v">${af === null ? '—' : esc(af) + '<small style="font-size:12px;font-weight:600;"> / 5</small>'}</div><div class="l">疲労感（7日平均）</div></div>
+        </div>
+        <div class="stat-tile" style="margin-top:10px; text-align:left; padding:10px 14px;">
+          <div class="l" style="margin-top:0;">ケガ・違和感（いちばん新しい記録）</div>
+          <div class="v" style="font-size:15px; margin-top:3px;">${injuryText}</div>
         </div>
         ${suggestion}
       </div>`;
-  }).join('') || '<div class="empty-state"><div class="ic">📋</div>在籍中の選手データがまだありません。</div>';
+  }).join('');
 
-  document.getElementById('screen-coach').innerHTML = `<h3 class="section-title">選手一覧</h3>${listHtml}
+  const noneHtml = none.length ? `
+      <div class="card athlete-card">
+        <div class="field-label" style="margin-top:0;">この7日間、記録がない選手（${none.length}人）</div>
+        ${none.map(a => `<div style="display:flex; justify-content:space-between; gap:10px; padding:7px 0; border-top:1px solid var(--page); font-size:13px;">
+          <span style="font-weight:700;">${esc(a.name)}</span>
+          <span style="color:var(--text-muted); font-size:11.5px;">最終記録: ${lastLabel(daysOf(a))}</span>
+        </div>`).join('')}
+      </div>` : '';
+
+  const listHtml = (recentHtml + noneHtml) || '<div class="empty-state"><div class="ic">📋</div>在籍中の選手データがまだありません。</div>';
+  const legendHtml = all.length ? `<div class="notice" style="margin-bottom:10px;">疲労感は 1（低い）〜 5（高い）です。「確認」は、疲労感が4以上か、ケガ・違和感の記録がある選手に付きます。体調の判定ではなく、声をかける目安です。</div>` : '';
+
+  document.getElementById('screen-coach').innerHTML = `<h3 class="section-title">選手一覧</h3>${legendHtml}${listHtml}
     <div class="notice" style="margin-top:4px;">
       コーチ画面には生理関連の生データは一切表示されません。選手本人が共有を選んだコーチにのみ、加工された提案文だけが届きます。共有されていない選手の欄には、この項目自体が表示されません。
     </div>`;
