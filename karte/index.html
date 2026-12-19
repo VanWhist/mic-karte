@@ -3409,6 +3409,9 @@ function renderDeaconCards() {
       ? "Green cards are written by the coaches. Everything else is what Deacon submitted himself (English is the original). To change anything, edit the sheet."
       : "緑のカードはコーチが記入したもの、それ以外は Deacon 本人の回答です（英語が原文、日本語は訳）。直すときはシートのセルを直します。") + '</div>';
   body.appendChild(top);
+  // 合宿ノート（2026/12/20追加）。Deacon も MIC の選手と同じ「今日」カードを持つ（書くのは本人のページ k26-log から）
+  const campCard = makeCampCard(DEACON_TAB);
+  if (campCard) body.appendChild(campCard);
   loadDeacon();
   const c = deaconCache;
   if (!c || c.status === "loading") { body.appendChild(makeCard("Deacon", "blue", '<div class="mandala-empty">' + (en ? "Loading…" : "読み込み中…") + '</div>')); return; }
@@ -4400,7 +4403,9 @@ function campCoachHtml(data, athleteKey) {
   const day = campDay(data, today) || {};
   const prev = campDay(data, campShift(today, -1)) || {};
   let h = "";
-  if (!data.intake) {
+  if (data.deacon) {
+    h += '<div class="mandala-empty">Deacon は最初の目標設定を取っていません。合宿の目標は、下の「大阪ブロックのふり返り（12/18）」カードにあります。英文には日本語の自動翻訳を添えています。コーチが書いた文は、Deacon には英訳を添えて出ます。</div>';
+  } else if (!data.intake) {
     h += '<div class="mandala-empty">最初の目標設定は、まだ書かれていません。</div>';
   } else {
     h += '<details class="camp-past" style="margin-top:0"><summary>最初の目標設定（' + escHtml(data.intake.updated || "") + '）</summary>' +
