@@ -228,6 +228,8 @@
   .severity-row .slider-row{margin-top:6px;}
   .severity-row .slider-row .val{width:74px; white-space:nowrap;}
   .severity-empty{font-size:12px; color:var(--text-muted); margin-top:8px;}
+  /* 2026-12-20：痛いところがない日は、部位を選ばずにこのボタン1つで記録できる */
+  .no-injury-btn.sel{background:var(--accent); color:#fff; border-color:var(--accent);}
 
   /* --- ダッシュボード --- */
   .advice-banner{
@@ -509,7 +511,8 @@
       <div class="card" id="injuryCard">
         <h2>ケガ・違和感 <span class="tag">男女共通・都度記録</span></h2>
 
-        <div class="severity-empty" style="margin-top:0;">ケガ・違和感がない日は、ここは何もしなくてOKです。あるときだけ、部位を選んで保存してください。</div>
+        <button type="button" class="btn ghost no-injury-btn" id="noInjuryBtn" onclick="markNoInjury()">痛いところはない</button>
+        <div class="severity-empty" id="noInjuryHint">痛いところがある日だけ、下で部位を選んで保存してください。</div>
         <div class="field-label">部位</div>
         <div class="body-parts" id="injuryBodyParts">
           <span class="chip" onclick="toggleBodyPart(this)">頭頸部</span>
@@ -983,6 +986,7 @@ function maybeSaveLiveRecord(){
 //     実際のケガは複数部位にまたがることがあるため、チップは個別にON/OFFできる複数選択とした） ---
 function toggleBodyPart(el){
   el.classList.toggle('sel');
+  if(el.classList.contains('sel')) setNoInjuryState(false); // 部位を選んだら「痛いところはない」は外す
   updateSelectedPartLabel();
   // 部位の選択はまだ保存されていないため、ここではトーストを出さない(保存は「＋この記録を保存」時のみ)
 }
@@ -1060,6 +1064,7 @@ function confirmInjuryPartOther(){
   const existing = [...document.querySelectorAll('#injuryBodyParts .chip:not(#injuryPartOtherBtn)')].find(c => c.textContent.trim() === label);
   const chip = existing || addInjuryPartChip(label, false);
   chip.classList.add('sel');
+  setNoInjuryState(false);
   updateSelectedPartLabel();
   document.getElementById('injuryPartOtherPanel').hidden = true;
 }
@@ -1165,6 +1170,36 @@ async function confirmPeriodStart(){
 //     1件のレコードとしてバックエンドに保存する（発生状況・メモは全部位で共通）。
 //     部位が1つも選択されていない場合は保存しない（2026-12-19 変更） ---
 let injuries = [];
+
+// --- 2026-12-20：「痛いところはない」ボタン。部位を選ばなくても、今日の記録として保存できるようにする。
+//     ケガの記録（saveInjury）は作らない（コーチ側に「ケガあり」と出ないように）。今日の記録（saveRecord）を保存し、
+//     押したことはこの端末に日付つきで覚えておく（開き直しても ✓ のまま見えるように）。 ---
+function noInjuryKey(){ return 'mic_cond_noInjury_' + (LIVE_TOKEN || 'demo') + '_' + todayStrLocal(); }
+function setNoInjuryState(on){
+  const btn = document.getElementById('noInjuryBtn');
+  if(!btn) return;
+  btn.classList.toggle('sel', on);
+  btn.textContent = on ? '✓ 今日は痛いところなし' : '痛いところはない';
+  try{ on ? localStorage.setItem(noInjuryKey(), '1') : localStorage.removeItem(noInjuryKey()); }catch(e){}
+}
+function markNoInjury(){
+  const btn = document.getElementById('noInjuryBtn');
+  if(btn && btn.classList.contains('sel')){ setNoInjuryState(false); return; } // もう一度押すと取り消し
+  // 選びかけの部位は外す
+  document.querySelectorAll('#injuryBodyParts .chip.sel').forEach(c => c.classList.remove('sel'));
+  updateSelectedPartLabel();
+  setNoInjuryState(true);
+  pulseEl(btn);
+  toast('記録しました');
+  maybeSaveLiveRecord();
+}
+function restoreNoInjuryState(){
+  let on = false;
+  try{ on = localStorage.getItem(noInjuryKey()) === '1'; }catch(e){}
+  // 今日すでにケガの記録がある日は「なし」を出さない
+  setNoInjuryState(on && !injuries.length);
+}
+
 async function saveInjury(){
   const severityRows = [...document.querySelectorAll('#injurySeverityList .severity-row')];
   const occEl = document.querySelector('#occurrenceRow .chip.sel');
@@ -1210,6 +1245,7 @@ async function saveInjury(){
       : '保存できませんでした。通信状況をご確認のうえ、もう一度お試しください');
     return;
   }
+  setNoInjuryState(false);
   toast('ケガ・違和感を記録しました');
 }
 function renderInjuryLog(){
@@ -1747,6 +1783,7 @@ function applyLiveAthleteMode(data){
   // 今日のケガ・違和感/生理記録の状態を反映
   injuries = (injuriesByDate[todayStr] || []).map(i => ({ part: i.part, occ: i.occasion, sev: i.severity, time: i.time, memo: i.memo || '' }));
   renderInjuryLog();
+  restoreNoInjuryState();
   periodLoggedToday = periodDates.has(todayStr);
   if(periodLoggedToday){
     const btn = document.getElementById('periodStartBtn');
