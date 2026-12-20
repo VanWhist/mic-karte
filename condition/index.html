@@ -513,6 +513,7 @@
 
         <button type="button" class="btn ghost no-injury-btn" id="noInjuryBtn" onclick="markNoInjury()">痛いところはない</button>
         <div class="severity-empty" id="noInjuryHint">痛いところがある日だけ、下で部位を選んで保存してください。</div>
+        <div id="injuryDetail">
         <div class="field-label">部位</div>
         <div class="body-parts" id="injuryBodyParts">
           <span class="chip" onclick="toggleBodyPart(this)">頭頸部</span>
@@ -560,7 +561,8 @@
         </div>
         <div class="field-label">自由メモ（任意）</div>
         <textarea id="injuryMemo" placeholder="気になることがあれば自由に書いてください（例：練習前から張りがあった、着地でひねった）"></textarea>
-        <button class="btn ghost" id="saveInjuryBtn" onclick="saveInjury()" style="margin-top:12px;">＋ この記録を保存</button>
+        <button class="btn ghost" id="saveInjuryBtn" onclick="saveInjury()" style="margin-top:12px;">＋ ケガ・違和感を保存</button>
+        </div>
         <div id="injuryLog"></div>
       </div>
 
@@ -997,7 +999,8 @@ function updateSelectedPartLabel(){
   // 2026-12-19：部位を1つも選んでいないときは保存ボタンを押せないようにする
   // （ケガがない選手が、部位なしの「ケガあり」記録を作ってしまうのを防ぐ）
   const saveBtn = document.getElementById('saveInjuryBtn');
-  if(saveBtn){ saveBtn.disabled = !sel.length; saveBtn.style.opacity = sel.length ? '' : '0.45'; }
+  // 2026-12-20：押しても反応しないと迷うので、押せるままにして、押したら理由を出す（saveInjury 側）
+  if(saveBtn){ saveBtn.style.opacity = sel.length ? '' : '0.45'; }
 }
 
 // --- ケガ・違和感: 部位ごとの痛みの強さ入力欄を、現在選択中の部位に合わせて再構築する。
@@ -1180,6 +1183,13 @@ function setNoInjuryState(on){
   if(!btn) return;
   btn.classList.toggle('sel', on);
   btn.textContent = on ? '✓ 今日は痛いところなし' : '痛いところはない';
+  // 2026-12-20：「なし」のときは部位〜保存ボタンをたたむ（押しても何も起きない保存ボタンで迷わないように）
+  const detail = document.getElementById('injuryDetail');
+  if(detail) detail.hidden = on;
+  const hint = document.getElementById('noInjuryHint');
+  if(hint) hint.textContent = on
+    ? '記録しました。今日の記録は選ぶたびに自動で保存されるので、ほかに押すボタンはありません。痛いところがあるときは、もう一度押すと部位を選べます。'
+    : '痛いところがある日だけ、下で部位を選んで保存してください。';
   try{ on ? localStorage.setItem(noInjuryKey(), '1') : localStorage.removeItem(noInjuryKey()); }catch(e){}
 }
 function markNoInjury(){
@@ -1211,7 +1221,7 @@ async function saveInjury(){
   // 部位ごとの (part, severity) の組み立て。未選択時は従来どおり単一のプレースホルダー1件とする
   // 2026-12-19：部位未選択では保存しない（以前は「（部位未選択）」で1件保存していた）
   if(!severityRows.length){
-    toast('部位を選んでから保存してください');
+    toast('痛いところがあるときだけ、部位を選んでから押してください。ない日は押さなくて大丈夫です');
     return;
   }
   const entries = severityRows.map(row => ({ part: row.dataset.part, sev: row.querySelector('input[type=range]').value }));
@@ -1730,6 +1740,28 @@ function showInvalidTokenScreen(){
   document.getElementById('headerTitle').textContent = 'コンディション';
 }
 
+function resetRecordFormToBlank(){
+    // 今日まだ記録がない場合、ワイヤーフレーム用のデモ初期選択（普通/よく眠れた等）が
+    // 未記録なのに選択済みに見えてしまうため、白紙状態にリセットする。
+    // (これらの項目はmaybeSaveLiveRecord()で選択に応じて自動保存されるため、
+    //  未選択状態を正しく保つことは実データの正確性に直結する)
+    document.querySelectorAll('#overallMoodRow .mood-btn').forEach(b => b.classList.remove('sel'));
+    document.querySelectorAll('#commonRecordCard .tile').forEach(t => t.classList.remove('logged'));
+    document.querySelectorAll('#fatigueRow .chip').forEach(c => c.classList.remove('sel'));
+    document.querySelectorAll('#moodRow .chip').forEach(c => c.classList.remove('sel'));
+    document.querySelectorAll('#appetiteRow .chip').forEach(c => c.classList.remove('sel'));
+    document.querySelectorAll('#muscleRow .chip.custom').forEach(c => c.remove());
+    document.querySelectorAll('#muscleRow .chip').forEach(c => c.classList.remove('sel'));
+    document.getElementById('muscleAddPanel').hidden = true;
+    document.getElementById('commonMemo').value = '';
+    const sleepTimeTile = document.getElementById('sleepTimeTile');
+    if(sleepTimeTile) sleepTimeTile.querySelector('.lb').textContent = '時間を入力';
+    const sleepTimePanel = document.getElementById('sleepTimePanel');
+    if(sleepTimePanel) sleepTimePanel.hidden = true;
+    const sleepHoursInput = document.getElementById('sleepHoursInput');
+    if(sleepHoursInput) sleepHoursInput.value = '';
+}
+
 function applyLiveAthleteMode(data){
   const whoLabel = document.getElementById('whoLabel');
   const shareBtn = document.getElementById('shareTabBtn');
@@ -1790,6 +1822,10 @@ function applyLiveAthleteMode(data){
     if(btn){ btn.textContent = '✓ 今日を生理開始日として記録しました'; btn.disabled = true; btn.style.opacity = '0.65'; }
   }
 
+  // 2026-12-20：まず白紙に戻してから、今日の記録で埋める（以前は今日の記録があると、空の項目に
+  //   デモ用の初期値〔メモ「今日は少し脚が重い感じがした。」・張り「ふくらはぎ」・疲労「普通」など〕が残り、
+  //   次に何かタップしたときにそれが保存されていた）
+  resetRecordFormToBlank();
   // 今日すでに送信済みの記録があればフォームへプリフィル
   if(todayRecord){
     const overallBtn = document.querySelector(`#overallMoodRow .mood-btn[data-val="${todayRecord.overall}"]`);
@@ -1818,26 +1854,6 @@ function applyLiveAthleteMode(data){
       parts.filter(p => !presetLabels.includes(p) && p !== '＋追加').forEach(p => addMuscleChip(p, true));
     }
     if(todayRecord.memo) document.getElementById('commonMemo').value = todayRecord.memo;
-  } else {
-    // 今日まだ記録がない場合、ワイヤーフレーム用のデモ初期選択（普通/よく眠れた等）が
-    // 未記録なのに選択済みに見えてしまうため、白紙状態にリセットする。
-    // (これらの項目はmaybeSaveLiveRecord()で選択に応じて自動保存されるため、
-    //  未選択状態を正しく保つことは実データの正確性に直結する)
-    document.querySelectorAll('#overallMoodRow .mood-btn').forEach(b => b.classList.remove('sel'));
-    document.querySelectorAll('#commonRecordCard .tile').forEach(t => t.classList.remove('logged'));
-    document.querySelectorAll('#fatigueRow .chip').forEach(c => c.classList.remove('sel'));
-    document.querySelectorAll('#moodRow .chip').forEach(c => c.classList.remove('sel'));
-    document.querySelectorAll('#appetiteRow .chip').forEach(c => c.classList.remove('sel'));
-    document.querySelectorAll('#muscleRow .chip.custom').forEach(c => c.remove());
-    document.querySelectorAll('#muscleRow .chip').forEach(c => c.classList.remove('sel'));
-    document.getElementById('muscleAddPanel').hidden = true;
-    document.getElementById('commonMemo').value = '';
-    const sleepTimeTile = document.getElementById('sleepTimeTile');
-    if(sleepTimeTile) sleepTimeTile.querySelector('.lb').textContent = '時間を入力';
-    const sleepTimePanel = document.getElementById('sleepTimePanel');
-    if(sleepTimePanel) sleepTimePanel.hidden = true;
-    const sleepHoursInput = document.getElementById('sleepHoursInput');
-    if(sleepHoursInput) sleepHoursInput.value = '';
   }
 
   // 共有中のコーチ一覧を実データで初期化
