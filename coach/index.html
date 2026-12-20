@@ -4005,7 +4005,7 @@ function campPost(payload, athleteKey, draftIds, after) {
   // 画面の日付と端末の日付がちがうとき（前の日から開いたままのとき）は、先にサーバーの「今日」を確かめる。
   // 日付が変わっていたら保存せず、読み直して知らせる（きのうの記録を上書きしないため）。
   // コーチの👍は、きのうのノートにも付けられる（日付の確かめはサーバー側だけ）
-  if (payload.date && payload.date !== campClientDate() && !(payload.fields && payload.fields.coachSeen)) {
+  if (payload.date && payload.date !== campClientDate() && !(payload.fields && (payload.fields.coachSeen || payload.fields.prevDay))) {
     campFetchJson(campUrl(athleteKey))
       .then(fresh => {
         if (!fresh || !fresh.ok) return fail();
@@ -4236,20 +4236,55 @@ function campFirstDay(data) {
   });
   return started ? "" : fd;
 }
-function campPastHtml(data, skipDate) {
-  const days = (data.days || []).filter(function (d) { return d.date !== skipDate; });
-  if (!days.length) return "";
-  return '<details class="camp-past"><summary>合宿ノート（' + days.length + '日分）</summary>' +
-    days.map(function (d) {
-      return '<div class="d">' + escHtml(campDateLabel(d.date)) + '</div>' +
-        campTile("コーチからの課題", d.coachTask, "coach") + campTile("課題・目標", d.task) +
-        campTile("どうだった", d.review) + campTile("次の日にやること", d.tomorrow) +
-        campTile("練習内容", d.content) + campTile("コーチに聞きたいこと", d.question) +
-        campTile("クールの振り返り：できるようになったこと・つかめたこと", d.coolGood) + campTile("クールの振り返り：次のクールでやること", d.coolNext) +
-        campTile("コーチから", d.coachReply, "coach") +
-        (VIEW_MODE === "coach" ? (campGoodBtn(data.name, d) ? '<div class="camp-seen">' + campGoodBtn(data.name, d) + '</div>' : "") : campSeenHtml(d));
-    }).join("") + '</details>';
+// 2026-12-20：きのうのノートは畳まずに出す（「合宿ノート（○日分）」が畳まれていて気づきにくかったため）。
+//   それより前の日は「それより前のノートを見る」に畳む。新しい日が上。
+//   コーチは、きのうのノートにも返信を書ける（保存側はもともと、きのうの日付を受け付ける）。
+function campPastDayHtml(data, d) {
+  return campTile("コーチからの課題", d.coachTask, "coach") + campTile("課題・目標", d.task) +
+    campTile("どうだった", d.review) + campTile("次の日にやること", d.tomorrow) +
+    campTile("練習内容", d.content) + campTile("コーチに聞きたいこと", d.question) +
+    campTile("クールの振り返り：できるようになったこと・つかめたこと", d.coolGood) + campTile("クールの振り返り：次のクールでやること", d.coolNext) +
+    campTile("コーチから", d.coachReply, "coach") +
+    (VIEW_MODE === "coach" ? (campGoodBtn(data.name, d) ? '<div class="camp-seen">' + campGoodBtn(data.name, d) + '</div>' : "") : campSeenHtml(d));
 }
+function campPastHtml(data, skipDate) {
+  const days = (data.days || []).filter(function (d) { return d.date !== skipDate; })
+    .sort(function (x, y) { return x.date < y.date ? 1 : (x.date > y.date ? -1 : 0); });
+  const yDate = campShift(data.today, -1);
+  const yd = days.filter(function (d) { return d.date === yDate; })[0] || null;
+  const older = days.filter(function (d) { return d.date !== yDate; });
+  const coach = VIEW_MODE === "coach";
+  let h = "";
+  if (yd || (coach && skipDate === data.today)) {
+    h += '<div class="camp-sec"><div class="camp-h">きのうのノート　' + escHtml(campDateLabel(yDate)) + '</div>';
+    h += yd ? campPastDayHtml(data, yd) : "";
+    if (!yd || !(campHasNote(yd) || yd.task || yd.coachTask || yd.coachReply)) h += '<div class="mandala-empty">きのうは、書かれていません。</div>';
+    if (coach && yd && campHasNote(yd)) {
+      h += '<label class="camp-label" for="camp_prevReply">きのうのノートに返信する（書かなくてもかまいません）</label>' +
+        campTextarea("camp_prevReply", yd.coachReply, "") +
+        '<button class="camp-btn" onclick="campSavePrevReply()"' + (campUi.saving ? " disabled" : "") + '>' + (campUi.saving ? "保存中…" : "きのうの返信を保存する（選手に見えます）") + '</button>' +
+        (campUi.msgWhere === "prev" ? campMsgHtml() : "");
+    }
+    h += '</div>';
+  }
+  if (older.length) {
+    h += '<details class="camp-past"><summary>それより前のノートを見る（' + older.length + '日分）</summary>' +
+      older.map(function (d) { return '<div class="d">' + escHtml(campDateLabel(d.date)) + '</div>' + campPastDayHtml(data, d); }).join("") + '</details>';
+  }
+  return h;
+}
+window.campSavePrevReply = function () {
+  const c = campCache[current]; const data = c && c.data;
+  if (VIEW_MODE !== "coach" || !data || campShownFor !== current || data.name !== current) return;
+  const yDate = campShift(data.today, -1);
+  const yd = campDay(data, yDate);
+  if (!yd) return;
+  const fields = campChanged({ coachReply: campRead("camp_prevReply", yd.coachReply) }, yd);
+  if (!Object.keys(fields).length) { campUi.msg = "変えたところがありません。"; campUi.msgErr = true; campRender(); return; }
+  campUi.msgWhere = "prev";
+  fields.prevDay = "1"; // きのう宛てだと分かる印（campPost が日付の確かめを飛ばすため。保存側は使わない欄として捨てる）
+  campPost({ action: "saveCoach", athlete: current, date: yDate, fields: fields }, current, ["camp_prevReply"]);
+};
 
 // ---- 選手：今日 ----
 function campTodayHtml(data) {
@@ -4441,6 +4476,7 @@ window.campSaveCoach = function () {
   const data = campCache[current].data;
   const day = campDay(data, data.today) || {};
   if (campShownFor !== current || data.name !== current) return; // 表示中の選手と保存先がずれているときは送らない
+  campUi.msgWhere = "";
   const fields = campChanged({ coachTask: campRead("camp_coachTask", day.coachTask), coachReply: campRead("camp_coachReply", day.coachReply) }, day);
   if (!Object.keys(fields).length) { campUi.msg = "変えたところがありません。"; campUi.msgErr = true; campRender(); return; }
   campPost({ action: "saveCoach", athlete: current, date: data.today, fields: fields }, current, Object.keys(fields).map(function (k) { return "camp_" + k; }));
