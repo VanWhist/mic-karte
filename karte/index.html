@@ -670,6 +670,18 @@
   .camp-list-note .x b { color: var(--blue-450); font-size: 10.5px; }
   .camp-good { flex: none; font-family: inherit; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 6px 12px; border: 1px solid var(--border); background: var(--page); color: var(--blue-550); cursor: pointer; }
   .camp-good.done { border-color: transparent; background: var(--green-soft); color: #1f7a45; cursor: default; }
+  .camp-good-box { flex: none; display: inline-flex; flex-direction: column; align-items: flex-end; max-width: 150px; }
+  .camp-good .th { display: inline-block; transform-origin: 50% 80%; }
+  .camp-good.pop .th { animation: campGoodJump .65s ease-out; }
+  .camp-good-err { font-size: 11.5px; line-height: 1.45; color: #b3261e; text-align: right; margin-top: 4px; }
+  @keyframes campGoodJump {
+    0% { transform: translateY(0) scale(.75); }
+    35% { transform: translateY(-24px) rotate(-14deg) scale(1.55); }
+    62% { transform: translateY(0) scale(.92); }
+    80% { transform: translateY(-6px) scale(1.08); }
+    100% { transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .camp-good.pop .th { animation: none; } }
   .camp-past { margin-top: 12px; }
   .camp-past summary { font-size: 12px; font-weight: 700; color: var(--blue-450); cursor: pointer; padding: 6px 0; }
   .camp-past .d { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-top: 10px; }
@@ -3885,15 +3897,53 @@ function campSeenHtml(d) { return (d && d.coachSeen) ? '<div class="camp-seen">�
 function campHasNote(d) {
   return !!d && (d.content || d.review || d.question || d.tomorrow || d.coolGood || d.coolNext || d.goalState);
 }
+// 👍は押した瞬間に「済み」にして、保存は裏で行う（2026/12/22）。ほかの保存とは別に動くので、続けて何人にも押せる。
+//   値は saving / ok / エラーの文。保存できなかったら「読んだ」に戻し、すぐ下に知らせる
+const campGoodState = {};
+function campGoodKey(athlete, date) { return athlete + "|" + date; }
+function campIsSeen(athlete, d) {
+  const st = campGoodState[campGoodKey(athlete, d.date)];
+  return !!d.coachSeen || st === "saving" || st === "ok";
+}
+function campGoodInner(athlete, d, pop) {
+  if (campIsSeen(athlete, d)) return '<span class="camp-good done' + (pop ? " pop" : "") + '" role="status"><span class="th">👍</span> 済み</span>';
+  const err = campGoodState[campGoodKey(athlete, d.date)];
+  return '<button class="camp-good" onclick="campGood(this)"><span class="th">👍</span> 読んだ</button>' +
+    (err ? '<span class="camp-good-err" role="alert">' + escHtml(err) + '</span>' : "");
+}
 function campGoodBtn(athlete, d) {
   if (!campHasNote(d)) return "";
-  if (d.coachSeen) return '<span class="camp-good done">👍 済み</span>';
-  return '<button class="camp-good" data-a="' + escHtml(athlete) + '" data-d="' + escHtml(d.date) + '" onclick="campGood(this)"' + (campUi.saving ? " disabled" : "") + '>👍 読んだ</button>';
+  return '<span class="camp-good-box" data-a="' + escHtml(athlete) + '" data-d="' + escHtml(d.date) + '">' + campGoodInner(athlete, d) + '</span>';
+}
+// 画面全体は描き直さず、同じノートの👍（一覧と、下の選手のカード）だけを変える。書きかけの返信にも触らない
+function campGoodPaint(athlete, date, pressed) {
+  document.querySelectorAll(".camp-good-box").forEach(function (box) {
+    if (box.getAttribute("data-a") !== athlete || box.getAttribute("data-d") !== date) return;
+    box.innerHTML = campGoodInner(athlete, { date: date }, box === pressed);
+    const item = box.closest(".camp-list-item");
+    const badge = item && item.querySelector(".camp-badge.note");
+    if (badge) badge.style.visibility = campIsSeen(athlete, { date: date }) ? "hidden" : ""; // 行の高さが動かないように、場所は残す
+  });
 }
 window.campGood = function (el) {
-  const a = el.getAttribute("data-a"), d = el.getAttribute("data-d");
+  const box = el.closest(".camp-good-box");
+  const a = box && box.getAttribute("data-a"), d = box && box.getAttribute("data-d");
   if (VIEW_MODE !== "coach" || !a || !ATHLETES[a]) return;
-  campPost({ action: "saveCoach", athlete: a, date: d, fields: { coachSeen: "1" } }, a, []);
+  const key = campGoodKey(a, d);
+  if (campGoodState[key] === "saving" || campGoodState[key] === "ok") return; // 連打しても1回だけ送る
+  const done = function (st) { campGoodState[key] = st; if (st !== "ok") campGoodPaint(a, d, null); };
+  campGoodState[key] = "saving";
+  campGoodPaint(a, d, box);
+  // keepalive：押してすぐページを閉じても、送りかけの分が届くように
+  campFetchJson(CAMP_API_URL, { method: "POST", keepalive: true,
+    body: JSON.stringify({ action: "saveCoach", athlete: a, date: d, fields: { coachSeen: "1" }, token: VIEW_TOKEN || "" }) })
+    .then(function (data) {
+      if (data && data.ok) return done("ok");
+      done(data && data.error === "bad_date" ? "👍を付けられるのは、きのうのノートまでです。"
+        : data && data.error === "invalid_token" ? "このURLでは保存できませんでした。"
+        : "保存できませんでした。もう一度押してください。");
+    })
+    .catch(function () { done("保存できませんでした。もう一度押してください。"); });
 };
 // このクールの日（前にクールの振り返りを書いた日のあとから、きょうまで）。新しい日が上
 function campCoolDays(data) {
@@ -4815,7 +4865,7 @@ function makeCampListCard() {
     if (d.taskMode === "coach" && !d.coachTask && !d.task) b += '<span class="camp-badge ask">課題を決めてほしい</span>';
     if (d.question && !d.coachReply) b += '<span class="camp-badge q">質問あり</span>';
     const nt = r.note || null;
-    if (nt && !nt.coachSeen) b += '<span class="camp-badge ok">ノートあり</span>';
+    if (nt) b += '<span class="camp-badge ok note"' + (campIsSeen(r.name, nt) ? ' style="visibility:hidden"' : "") + '>ノートあり</span>';
     const task = d.coachTask || d.task || "";
     const line = task ? "課題：" + task
       : r.prevTomorrow ? "課題（前に書いた分）：" + r.prevTomorrow
