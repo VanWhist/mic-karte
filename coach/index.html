@@ -1330,6 +1330,7 @@ function render() {
       }
     }
   }
+  campLinkScroll();
 }
 
 function renderCards() {
@@ -1354,6 +1355,7 @@ function renderCards() {
   if (campListCard) body.appendChild(campListCard);
   const campCard = makeCampCard(current);
   if (campCard) body.appendChild(campCard);
+  if (campCard && VIEW_MODE === "coach") campCard.id = "campCoachCard";
 
   // コンディションカード (2026/08/23追加)。毎日見るものなので先頭に置く。
   //   コーチモード: 在籍選手の一覧(タップで選手ごとの詳細)
@@ -3460,6 +3462,7 @@ function renderDeaconCards() {
   // 合宿ノート（2026/12/20追加）。Deacon も MIC の選手と同じ「今日」カードを持つ（書くのは本人のページ k26-log から）
   const campCard = makeCampCard(DEACON_TAB);
   if (campCard) body.appendChild(campCard);
+  if (campCard && VIEW_MODE === "coach") campCard.id = "campCoachCard";
   loadDeacon();
   const c = deaconCache;
   if (!c || c.status === "loading") { body.appendChild(makeCard("Deacon", "blue", '<div class="mandala-empty">' + (en ? "Loading…" : "読み込み中…") + '</div>')); return; }
@@ -3812,6 +3815,12 @@ async function initApp() {
       data.athletes.forEach(p => { built[p.name] = buildAthleteEntry(p, true); });
       if (DEACON_API_URL && !built[DEACON_TAB]) built[DEACON_TAB] = { external: "deacon" };
       ATHLETES = built;
+      // コーチへのお知らせメールのリンク（…&athlete=氏名）で開いたときは、その選手から始める。名簿にない名前なら、ふつうに開く
+      const linked = new URLSearchParams(location.search).get("athlete");
+      if (linked && Object.prototype.hasOwnProperty.call(ATHLETES, linked)) {
+        current = linked;
+        campLinkWait = true;
+      }
       if (!ATHLETES[current]) current = Object.keys(ATHLETES)[0];
     }
     render();
@@ -4895,6 +4904,23 @@ window.campPick = function (i) {
   })[0];
   if (btn) btn.click(); // 選手タブを押したのと同じ動き（ほかのカードの開閉も戻る）
 };
+
+// お知らせメールのリンクで開いたとき、その選手の「今日」カードが見える所まで1回だけ送る。
+// 上の一覧があとから読み込まれると位置がずれるので、両方そろうまで合わせ直す。先に自分で画面を動かしたら、そこでやめる
+var campLinkWait = false;
+["pointerdown", "touchstart", "wheel", "keydown"].forEach(function (ev) {
+  window.addEventListener(ev, function () { campLinkWait = false; }, { passive: true });
+});
+function campLinkScroll() {
+  if (!campLinkWait) return;
+  const busy = function (c) { return !c || c.status === "loading"; };
+  const card = document.getElementById("campCoachCard");
+  if (card) {
+    const head = document.querySelector(".app-header");
+    window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - (head ? head.offsetHeight : 0) - 8);
+  }
+  if (!busy(campCache[current]) && !busy(campListCache)) campLinkWait = false;
+}
 
 // ---- カード本体（選手・コーチ共通の入口） ----
 var campShownFor = null;
